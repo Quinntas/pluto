@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#2563eb"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="32" font-weight="600" fill="#ffffff">P</text>
+  <rect width="64" height="64" rx="15" fill="#0c100f"/>
+  <path d="M22 50V14h12.5a11.5 11.5 0 0 1 0 23H22" fill="none" stroke="#43d9a3" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="45" cy="47" r="4.5" fill="#43d9a3"/>
 </svg>

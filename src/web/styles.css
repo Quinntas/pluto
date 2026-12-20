@@ -1,0 +1,248 @@
+/*
+ * Plutus design tokens. One idea runs through them: jade is the money you keep. Net worth, goals,
+ * savings and the one main action are jade. Spending is neutral, because spending is not an error.
+ * Amber and red only ever mean "look at this" and "this is a problem".
+ */
+@import "tailwindcss";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-sunken: var(--sunken);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-soft: var(--soft);
+  --color-faint: var(--faint);
+  --color-jade: var(--jade);
+  --color-jade-ink: var(--jade-ink);
+  --color-jade-wash: var(--jade-wash);
+  --color-on-jade: var(--on-jade);
+  --color-warn: var(--warn);
+  --color-warn-wash: var(--warn-wash);
+  --color-bad: var(--bad);
+  --color-bad-wash: var(--bad-wash);
+  --color-spend: var(--spend);
+
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+  --text-13: 0.8125rem;
+  --text-13--line-height: 1.25rem;
+
+  --animate-pop: pop 140ms cubic-bezier(0.2, 0.8, 0.3, 1);
+  --animate-fade: fade 120ms ease-out;
+  --animate-sheet: sheet 220ms cubic-bezier(0.2, 0.8, 0.3, 1);
+
+  @keyframes pop {
+    from {
+      opacity: 0;
+      scale: 0.975;
+    }
+  }
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes sheet {
+    from {
+      translate: 0 24px;
+      opacity: 0;
+    }
+  }
+}
+
+:root {
+  color-scheme: light;
+  --bg: oklch(0.984 0.003 170);
+  --panel: oklch(1 0 0);
+  --raised: oklch(1 0 0);
+  --sunken: oklch(0.962 0.005 170);
+  --line: oklch(0.918 0.006 170);
+  --line-strong: oklch(0.84 0.01 170);
+  --ink: oklch(0.2 0.012 175);
+  --soft: oklch(0.46 0.014 175);
+  --faint: oklch(0.54 0.014 175);
+  --jade: oklch(0.57 0.125 163);
+  --jade-ink: oklch(0.47 0.108 163);
+  --jade-wash: oklch(0.955 0.03 165);
+  --on-jade: oklch(1 0 0);
+  --warn: oklch(0.56 0.125 70);
+  --warn-wash: oklch(0.965 0.035 85);
+  --bad: oklch(0.55 0.19 27);
+  --bad-wash: oklch(0.965 0.02 27);
+  --spend: oklch(0.62 0.012 175);
+  --cat-1: #0f8f63;
+  --cat-2: #2f74c9;
+  --cat-3: #b47708;
+  --cat-4: #7d5bd0;
+  --cat-5: #cc4f35;
+  --shadow: 0 1px 2px rgb(10 30 25 / 0.05), 0 12px 32px -8px rgb(10 30 25 / 0.16);
+}
+
+.dark {
+  color-scheme: dark;
+  --bg: oklch(0.158 0.007 175);
+  --panel: oklch(0.186 0.008 175);
+  --raised: oklch(0.218 0.009 175);
+  --sunken: oklch(0.225 0.009 175);
+  --line: oklch(0.266 0.01 175);
+  --line-strong: oklch(0.37 0.012 175);
+  --ink: oklch(0.955 0.006 170);
+  --soft: oklch(0.735 0.013 172);
+  --faint: oklch(0.645 0.013 172);
+  --jade: oklch(0.8 0.15 163);
+  --jade-ink: oklch(0.8 0.15 163);
+  --jade-wash: oklch(0.27 0.045 165);
+  --on-jade: oklch(0.2 0.04 165);
+  --warn: oklch(0.82 0.135 80);
+  --warn-wash: oklch(0.275 0.04 75);
+  --bad: oklch(0.72 0.165 25);
+  --bad-wash: oklch(0.27 0.05 25);
+  --spend: oklch(0.62 0.012 175);
+  --cat-1: #1fae7e;
+  --cat-2: #4a8fe0;
+  --cat-3: #c98a1b;
+  --cat-4: #9a79e0;
+  --cat-5: #d9644a;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 16px 40px -8px rgb(0 0 0 / 0.6);
+}
+
+@layer base {
+  * {
+    border-color: var(--line);
+  }
+  html {
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    font-family: var(--font-sans);
+  }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-size: 0.875rem;
+    line-height: 1.375rem;
+    overflow: hidden;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  button,
+  [role="button"],
+  select,
+  summary {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: default;
+  }
+  :focus-visible {
+    outline: 2px solid var(--jade);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--jade-wash);
+    color: var(--ink);
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  input[type="number"]::-webkit-inner-spin-button {
+    appearance: none;
+  }
+}
+
+@layer components {
+  .eyebrow {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    letter-spacing: 0.02em;
+    color: var(--faint);
+  }
+  .tab {
+    font-variant-numeric: tabular-nums;
+  }
+  .scroll {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+  /* Hides every amount at once, for when someone is looking over your shoulder. */
+  [data-private] .money {
+    filter: blur(0.42em);
+    user-select: none;
+  }
+  [data-private] .axis {
+    opacity: 0;
+  }
+  .range {
+    appearance: none;
+    width: 100%;
+    height: 20px;
+    background: transparent;
+    cursor: pointer;
+  }
+  .range::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 4px;
+    background: linear-gradient(
+      to right,
+      var(--jade) var(--fill, 50%),
+      var(--line-strong) var(--fill, 50%)
+    );
+  }
+  .range::-moz-range-track {
+    height: 4px;
+    border-radius: 4px;
+    background: var(--line-strong);
+  }
+  .range::-moz-range-progress {
+    height: 4px;
+    border-radius: 4px;
+    background: var(--jade);
+  }
+  .range::-webkit-slider-thumb {
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    margin-top: -6px;
+    border-radius: 50%;
+    background: var(--ink);
+    border: 3px solid var(--panel);
+    box-shadow: 0 0 0 1px var(--line-strong);
+  }
+  .range::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--ink);
+    border: 3px solid var(--panel);
+    box-shadow: 0 0 0 1px var(--line-strong);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
