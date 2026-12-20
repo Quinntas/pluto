@@ -2,9 +2,7 @@
   "mcpServers": {
     "plutus-local": {
       "command": "bun",
-      "args": [
-        "src/mcp/server.ts"
-      ]
+      "args": ["src/mcp/server.ts"]
     }
   }
 }
