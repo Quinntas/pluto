@@ -75,7 +75,15 @@ O Plutus tem um servidor MCP (stdio) para agentes consultarem e ajustarem os dad
 { "mcpServers": { "plutus": { "command": "bun", "args": ["src/mcp/server.ts"] } } }
 ```
 
-Ferramentas: `get_summary`, `query_transactions`, `spending_by_category`, `category_outlook`, `run_forecast`, `investment_plan`, `statistics`, `list_recurring`, `list_goals`, `list_payslips`, `month_history` e `run_command` (as mesmas ações da interface, como recategorizar ou criar metas). Valores em reais. Ele abre o mesmo banco de dados direto, sem senha, então só o rode na sua máquina. O app aberto atualiza sozinho quando o MCP grava algo.
+### MCP remoto (app publicado)
+
+O app publicado também responde MCP em `https://seu-dominio/mcp` (Streamable HTTP). O acesso é só por token: crie um em **Ajustes → Acesso por MCP**. O token aparece uma vez, só o hash fica guardado, cada um pode ser revogado, e tentativas erradas em sequência são bloqueadas por 10 minutos. No Claude Code:
+
+```sh
+claude mcp add --transport http plutus https://seu-dominio/mcp --header "Authorization: Bearer plutus_..."
+```
+
+Ferramentas: `get_summary`, `query_transactions`, `spending_by_category`, `category_outlook`, `run_forecast`, `investment_plan`, `statistics`, `list_recurring`, `list_goals`, `list_payslips`, `month_history` e `run_command` (as mesmas ações da interface, como recategorizar ou criar metas). Valores em reais. O MCP local (stdio) abre o banco direto, sem senha, então só o rode na sua máquina. O app aberto atualiza sozinho quando o MCP grava algo.
 
 ## Docker e Dokploy
 
@@ -89,7 +97,7 @@ No Dokploy:
 4. **Domains**: o seu domínio, **Container Port 4600**, HTTPS ligado com Let's Encrypt.
 5. **Deploy**. Nos **Logs** aparece um código de configuração de 6 dígitos: abra o domínio, crie a senha mestra e digite o código.
 
-Os holerites podem ser enviados pela página **Renda e fluxo**. O MCP lê o arquivo local do banco; com o app no Dokploy, use Turso nos dois ou rode o MCP dentro do contêiner.
+Os holerites podem ser enviados pela página **Renda e fluxo**. Para assistentes, use o MCP remoto em `/mcp` com um token (veja acima).
 
 ## Turso
 

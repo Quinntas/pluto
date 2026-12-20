@@ -1,5 +1,15 @@
-import { FileUp, KeyRound, Landmark, Plus, RefreshCw, Trash2, UserPlus } from "lucide-react";
-import { useState } from "react";
+import {
+  Bot,
+  Copy,
+  FileUp,
+  KeyRound,
+  Landmark,
+  Plus,
+  RefreshCw,
+  Trash2,
+  UserPlus,
+} from "lucide-react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { category } from "@core/categories.ts";
 import { formatDate, formatMonthYear } from "@core/dates.ts";
@@ -58,6 +68,7 @@ export function Settings() {
           <Security />
           <Appearance />
         </div>
+        <McpPanel />
         <Market />
       </div>
     </Page>
@@ -1050,6 +1061,136 @@ function Security() {
   );
 }
 
+interface McpTokenItem {
+  id: string;
+  name: string;
+  createdAt: number;
+  lastUsedAt: number | null;
+}
+
+const dayOfTime = (time: number) => formatDate(new Date(time).toISOString().slice(0, 10));
+
+function copy(text: string) {
+  navigator.clipboard.writeText(text).then(
+    () => toast("Copiado"),
+    () => toast.error("Não deu para copiar. Selecione e copie à mão."),
+  );
+}
+
+/** Tokens that let an assistant use this Plutus over MCP, without the master password. */
+function McpPanel() {
+  const [tokens, setTokens] = useState<McpTokenItem[] | null>(null);
+  const [name, setName] = useState("Claude");
+  const [fresh, setFresh] = useState<string | null>(null);
+  const [revoking, setRevoking] = useState<McpTokenItem | null>(null);
+  const load = () => api<McpTokenItem[]>("mcp-tokens").then(setTokens, report);
+  useEffect(() => {
+    void load();
+  }, []);
+  const url = `${location.origin}/mcp`;
+  const create = async () => {
+    try {
+      const result = await api<{ token: string }>("mcp-tokens", { name: name.trim() || "MCP" });
+      setFresh(result.token);
+      void load();
+    } catch (error) {
+      report(error);
+    }
+  };
+  return (
+    <Panel title="Acesso por MCP" aside={<span className="font-mono text-2xs">{url}</span>}>
+      <p className="text-13 text-soft">
+        Um assistente como o Claude pode ler e organizar suas finanças por este endereço. Cada token
+        dá acesso total aos dados, sem a senha mestra: crie um por assistente e revogue o que não
+        usar mais.
+      </p>
+      <div className="mt-4 flex flex-wrap items-end gap-2">
+        <Field label="Nome do token">
+          {(id) => (
+            <Input
+              id={id}
+              className="w-56"
+              value={name}
+              maxLength={60}
+              onChange={(event) => setName(event.target.value)}
+            />
+          )}
+        </Field>
+        <Button onClick={() => void create()}>
+          <Bot />
+          Criar token
+        </Button>
+      </div>
+      {tokens && tokens.length > 0 && (
+        <ul className="mt-4 divide-y border-t">
+          {tokens.map((token) => (
+            <li key={token.id} className="flex items-center gap-3 py-2.5">
+              <div className="min-w-0 flex-1">
+                <div className="truncate">{token.name}</div>
+                <div className="text-13 text-faint">
+                  Criado em {dayOfTime(token.createdAt)} ·{" "}
+                  {token.lastUsedAt ? `usado em ${dayOfTime(token.lastUsedAt)}` : "nunca usado"}
+                </div>
+              </div>
+              <Button variant="ghost" className="text-bad" onClick={() => setRevoking(token)}>
+                Revogar
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {fresh && (
+        <Dialog
+          open
+          onClose={() => setFresh(null)}
+          title="Token criado"
+          note="Guarde agora: ele não aparece de novo."
+          footer={
+            <Button variant="primary" onClick={() => setFresh(null)}>
+              Pronto
+            </Button>
+          }
+        >
+          <div className="space-y-4">
+            <Field label="Token">
+              {(id) => (
+                <div className="flex gap-2">
+                  <Input id={id} readOnly value={fresh} className="font-mono text-13" />
+                  <Button onClick={() => copy(fresh)} aria-label="Copiar token">
+                    <Copy />
+                  </Button>
+                </div>
+              )}
+            </Field>
+            <div>
+              <div className="mb-1.5 text-13 text-soft">No Claude Code</div>
+              <pre className="overflow-x-auto rounded-lg bg-sunken p-3 font-mono text-2xs whitespace-pre-wrap break-all">
+                {`claude mcp add --transport http plutus ${url} --header "Authorization: Bearer ${fresh}"`}
+              </pre>
+            </div>
+          </div>
+        </Dialog>
+      )}
+      <Confirm
+        open={revoking !== null}
+        onClose={() => setRevoking(null)}
+        title={`Revogar ${revoking?.name ?? ""}?`}
+        action="Revogar"
+        onConfirm={() => {
+          if (!revoking) return;
+          api("mcp-tokens/revoke", { id: revoking.id }).then(() => {
+            toast(`${revoking.name} revogado`);
+            void load();
+          }, report);
+          setRevoking(null);
+        }}
+      >
+        Quem usa esse token perde o acesso na hora.
+      </Confirm>
+    </Panel>
+  );
+}
+
 function PasswordDialog({ onClose }: { onClose: () => void }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -1119,7 +1260,7 @@ function Appearance() {
     <Panel title="Aparência">
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-4">
-          <span>Theme</span>
+          <span>Tema</span>
           <Segmented<Theme>
             label="Tema"
             value={getTheme()}
@@ -1167,7 +1308,7 @@ function Market() {
           ["CDI", pct(market.cdi)],
           ["Selic", pct(market.selic)],
           ["IPCA, 12 meses", pct(market.ipca12m)],
-          ["Dólar", `R$ ${market.usd.toFixed(3)}`],
+          ["Dólar", `R$ ${market.usd.toFixed(2).replace(".", ",")}`],
         ].map(([label, value]) => (
           <div key={label}>
             <dt className="text-faint">{label}</dt>

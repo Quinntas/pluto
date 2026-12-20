@@ -62,6 +62,8 @@ const server = Bun.serve({
   fetch(request, self) {
     // The live update stream stays open, so it must not be closed for being quiet.
     if (request.url.endsWith("/api/events")) self.timeout(request, 0);
+    // Some MCP clients keep a stream open; give them a minute of quiet before closing it.
+    else if (new URL(request.url).pathname === "/mcp") self.timeout(request, 60);
     return handle(request);
   },
 });

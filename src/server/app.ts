@@ -1,13 +1,16 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { createMcpHandler } from "@modelcontextprotocol/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { classify } from "../core/classify.ts";
 import { commandSchema } from "../core/commands.ts";
 import type { Transaction } from "../core/types.ts";
+import { createPlutusServer } from "../mcp/tools.ts";
 import { Auth, AuthError, type AuthState } from "./auth.ts";
 import { ROOT } from "./db/client.ts";
 import * as t from "./db/schema.ts";
+import { McpAccess } from "./mcp-access.ts";
 import { readPayslips } from "./payslips.ts";
 import { PluggyError, type Pluggy } from "./pluggy.ts";
 import { excluded, type Store } from "./store.ts";
@@ -86,6 +89,11 @@ class HttpError extends Error {
 
 export function createApp(options: AppOptions) {
   const { store, auth, sync, pluggy, publicHost, setupCode } = options;
+  const mcpAccess = new McpAccess(store);
+  // One fresh MCP server per request. Answers are plain JSON unless a tool streams.
+  const mcpHandler = createMcpHandler(() => createPlutusServer(store), {
+    maxRequestBodySize: 1024 * 1024,
+  });
   const json = (body: unknown, init: ResponseInit = {}) =>
     Response.json(body, {
       ...init,
@@ -294,8 +302,48 @@ export function createApp(options: AppOptions) {
       }
       case "POST /api/import-payslips":
         return importPayslips(request);
+      case "GET /api/mcp-tokens":
+        return json(await mcpAccess.list());
+      case "POST /api/mcp-tokens": {
+        const { name: label } = await body(
+          request,
+          z.object({ name: z.string().trim().min(1).max(60) }),
+        );
+        return json(await mcpAccess.create(label));
+      }
+      case "POST /api/mcp-tokens/revoke": {
+        const { id } = await body(request, z.object({ id: z.string().min(1).max(80) }));
+        return json({ ok: await mcpAccess.revoke(id) });
+      }
     }
     throw new HttpError("Não encontrado", 404);
+  }
+
+  /**
+   * The MCP endpoint for assistants. It never accepts the session cookie: only a bearer token
+   * created in Ajustes, and calls from a browser page on another site are refused outright.
+   */
+  async function mcp(request: Request): Promise<Response> {
+    const origin = request.headers.get("origin");
+    if (origin && new URL(origin).host !== request.headers.get("host")) {
+      throw new HttpError("A requisição veio de outro site", 403);
+    }
+    const wait = mcpAccess.blocked();
+    if (wait !== null) {
+      return json(
+        { error: "Muitas tentativas com token errado. Tente mais tarde." },
+        { status: 429, headers: { "retry-after": String(wait) } },
+      );
+    }
+    if (!(await mcpAccess.verify(request))) {
+      return json(
+        { error: "Token inválido. Crie um em Ajustes → Acesso por MCP." },
+        { status: 401, headers: { "www-authenticate": 'Bearer realm="plutus"' } },
+      );
+    }
+    const response = await mcpHandler.fetch(request);
+    response.headers.set("cache-control", "no-store");
+    return response;
   }
 
   async function boot(request: Request): Promise<{ state: AuthState; needsCode: boolean }> {
@@ -360,6 +408,7 @@ export function createApp(options: AppOptions) {
     try {
       if (!trustedHost(request))
         throw new HttpError("Host desconhecido. Defina PUBLIC_ORIGIN.", 421);
+      if (path === "/mcp") return await mcp(request);
       if (path.startsWith("/api/")) return await api(request, path);
       if (request.method !== "GET" && request.method !== "HEAD")
         throw new HttpError("Método não permitido", 405);

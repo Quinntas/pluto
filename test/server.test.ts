@@ -148,6 +148,53 @@ describe("app", () => {
     expect(response.status).toBe(200);
   });
 
+  test("mcp needs a token from settings, and a revoked token stops working", async () => {
+    const rpc = (token: string | null, message: unknown, extra: Record<string, string> = {}) =>
+      handle(
+        new Request("http://localhost:4600/mcp", {
+          method: "POST",
+          body: JSON.stringify(message),
+          headers: {
+            host: "localhost:4600",
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+            ...(token ? { authorization: `Bearer ${token}` } : {}),
+            ...extra,
+          },
+        }),
+      );
+    const init = {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-06-18",
+        capabilities: {},
+        clientInfo: { name: "test", version: "1" },
+      },
+    };
+    expect((await rpc(null, init)).status).toBe(401);
+    expect((await rpc("plutus_wrong", init)).status).toBe(401);
+
+    const unlocked = await post("/api/unlock", { password: "correct horse battery" });
+    cookie = (unlocked.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+    const created = await (await post("/api/mcp-tokens", { name: "Teste" })).json();
+    expect(created.token).toStartWith("plutus_");
+    const listed = await (await call("/api/mcp-tokens")).json();
+    expect(JSON.stringify(listed)).not.toContain("hash");
+
+    const opened = await rpc(created.token, init);
+    expect(opened.status).toBe(200);
+    const tools = await rpc(created.token, { jsonrpc: "2.0", id: 2, method: "tools/list" });
+    const text = await tools.text();
+    expect(text).toContain("get_summary");
+    expect(text).toContain("investment_plan");
+    expect((await rpc(created.token, init, { origin: "https://evil.example" })).status).toBe(403);
+
+    await post("/api/mcp-tokens/revoke", { id: created.item.id });
+    expect((await rpc(created.token, init)).status).toBe(401);
+  });
+
   test("the page carries the data so the first paint needs no request", async () => {
     const response = await call("/");
     // Without a build there is no page to serve, which is fine in tests.
