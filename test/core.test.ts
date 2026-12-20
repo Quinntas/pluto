@@ -5,7 +5,8 @@ import { addMonths, diffMonths, shiftDate } from "../src/core/dates.ts";
 import { learnLevel, project, steadyLevel, type PlanInput } from "../src/core/forecast.ts";
 import { projectSeries, theilSen } from "../src/core/outlook.ts";
 import { parsePayslip, summarizePayslips, type Payslip } from "../src/core/payslips.ts";
-import { trimOutliers } from "../src/core/view.ts";
+import { trimOutliers, view } from "../src/core/view.ts";
+import { DEFAULT_SETTINGS } from "../src/server/store.ts";
 import {
   assetOf,
   capitalMarket,
@@ -396,6 +397,28 @@ describe("model", () => {
     expect(matchesText("ted recebida acme tecnologia", "deel|acme")).toBe(true);
     expect(matchesText("pix enviado", "deel|acme")).toBe(false);
     expect(matchesText("anything", "|")).toBe(false);
+  });
+  test("a month's income splits into salary and who sent the rest, adding up to the total", () => {
+    const snapshot = {
+      today: "2026-12-20",
+      settings: { ...DEFAULT_SETTINGS, people: [{ id: "me", name: "Fulano" }], me: "me" },
+      accounts: [{ id: "a", type: "checking", owner: "me", balance: 0, hidden: false }],
+      transactions: [
+        tx({ id: "s", amount: 900_000, kind: "income", category: "salary", merchant: "Acme" }),
+        tx({ id: "p1", amount: 20_000, kind: "income", category: "income", merchant: "Pix Ana" }),
+        tx({ id: "p2", amount: 5_000, kind: "income", category: "income", merchant: "Pix Ana" }),
+        tx({ id: "x", amount: -30_000, category: "dining", merchant: "iFood" }),
+      ],
+      holdings: [],
+      recurring: [],
+      payslips: [],
+      events: [],
+    } as unknown as Snapshot;
+    const month = view(snapshot, "all").monthMap.get("2026-12");
+    expect(month?.salary).toBe(900_000);
+    expect(month?.otherIncome.get("Pix Ana")).toBe(25_000);
+    expect(month?.income).toBe(925_000);
+    expect(month?.spent).toBe(30_000);
   });
   test("an outlier month is trimmed to the edge of the normal range", () => {
     const { used, capped } = trimOutliers([100, 110, 95, 105, 102, 400]);

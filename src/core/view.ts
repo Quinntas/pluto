@@ -28,6 +28,9 @@ export interface MonthTotals {
   spent: number;
   invested: number;
   byCategory: Map<CategoryId, number>;
+  /** Part of income that is salary. The rest is in otherIncome, by who sent it. */
+  salary: number;
+  otherIncome: Map<string, number>;
 }
 
 export interface Pace {
@@ -184,6 +187,8 @@ function build(snapshot: Snapshot, scope: Scope): View {
       spent: 0,
       invested: 0,
       byCategory: new Map(),
+      salary: 0,
+      otherIncome: new Map(),
     });
   }
 
@@ -218,8 +223,13 @@ function build(snapshot: Snapshot, scope: Scope): View {
         paidAmounts.some((amount) => amount > 0 && Math.abs(amount - tx.amount) <= 100) ||
         employers.some((name) => name.length > 3 && text.includes(name)) ||
         incomePatterns.some((pattern) => matchesText(text, pattern));
-      if (salary) salaryTxs.add(tx.id);
-      else add(otherIncome, key, tx.amount);
+      if (salary) {
+        salaryTxs.add(tx.id);
+        totals.salary += tx.amount;
+      } else {
+        add(otherIncome, key, tx.amount);
+        add(totals.otherIncome, tx.merchant, tx.amount);
+      }
     } else if (tx.kind === "investment") totals.invested -= tx.amount;
     else if (tx.kind === "expense") {
       totals.spent -= tx.amount;

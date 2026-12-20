@@ -1,0 +1,31 @@
+{
+  "id": "/",
+  "name": "Plutus",
+  "short_name": "Plutus",
+  "description": "Suas finanças, gastos, metas e investimentos em um só lugar.",
+  "lang": "pt-BR",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0a0e0d",
+  "theme_color": "#0a0e0d",
+  "categories": ["finance"],
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    {
+      "src": "/icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    { "name": "Transações", "url": "/transactions" },
+    { "name": "Gastos", "url": "/spending" },
+    { "name": "Metas", "url": "/goals" },
+    { "name": "Investimentos", "url": "/investments" }
+  ]
+}

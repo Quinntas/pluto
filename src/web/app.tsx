@@ -16,6 +16,7 @@ import {
   Repeat,
   Search,
   Settings as SettingsIcon,
+  Scale,
   Sigma,
   Sun,
   TrendingUp,
@@ -49,6 +50,7 @@ import { Investments } from "./pages/investments.tsx";
 import { Overview } from "./pages/overview.tsx";
 import { Settings } from "./pages/settings.tsx";
 import { Spending } from "./pages/spending.tsx";
+import { Summary } from "./pages/summary.tsx";
 import { Subscriptions } from "./pages/subscriptions.tsx";
 import { Transactions } from "./pages/transactions.tsx";
 import { Kbd } from "./ui/bits.tsx";
@@ -56,6 +58,7 @@ import { Button, cx, Dialog, Input, Segmented, TipProvider } from "./ui/kit.tsx"
 
 const PAGES: Record<RoutePath, () => ReactNode> = {
   "/": Overview,
+  "/summary": Summary,
   "/transactions": Transactions,
   "/spending": Spending,
   "/cash-flow": CashFlow,
@@ -69,6 +72,7 @@ const PAGES: Record<RoutePath, () => ReactNode> = {
 
 const ICONS: Record<RoutePath, LucideIcon> = {
   "/": LayoutGrid,
+  "/summary": Scale,
   "/transactions": ArrowLeftRight,
   "/spending": PieChart,
   "/cash-flow": Waves,
@@ -439,7 +443,7 @@ function Shell({ snapshot }: { snapshot: Snapshot }) {
     return () => removeEventListener("keydown", onKey);
   }, []);
 
-  const mobile: RoutePath[] = ["/", "/transactions", "/spending", "/goals"];
+  const mobile: RoutePath[] = ["/", "/summary", "/transactions", "/spending"];
 
   return (
     <div className="flex h-full">

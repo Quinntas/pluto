@@ -17,6 +17,13 @@ start()
     watchIdle();
   });
 
+// Installable app. Development skips it, so hot updates never meet a cached file.
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch((error: unknown) => console.error(error));
+  });
+}
+
 // Follow the system theme live when no choice was made.
 matchMedia("(prefers-color-scheme: light)").addEventListener("change", (event) => {
   let theme: string | null = null;

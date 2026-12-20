@@ -11,6 +11,7 @@ import {
  */
 export const ROUTES = [
   { path: "/", name: "Visão geral" },
+  { path: "/summary", name: "Resumo" },
   { path: "/transactions", name: "Transações" },
   { path: "/spending", name: "Gastos" },
   { path: "/cash-flow", name: "Renda e fluxo" },

@@ -10,4 +10,12 @@
     theme === "dark" ||
     (theme === "system" && !matchMedia("(prefers-color-scheme: light)").matches);
   root.classList.toggle("dark", dark);
+
+  // The installed app's title bar and the phone's status bar follow the theme, also when it changes.
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (!meta) return;
+  const paint = () =>
+    meta.setAttribute("content", root.classList.contains("dark") ? "#0a0e0d" : "#f8faf9");
+  paint();
+  new MutationObserver(paint).observe(root, { attributes: true, attributeFilter: ["class"] });
 })();

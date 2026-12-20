@@ -43,6 +43,10 @@ Dos holerites saem o salário líquido típico, o último reajuste, INSS e IR do
 
 `data/seed.json` (não vai para o git) guarda pessoas, salários, contas e assinaturas da planilha de orçamento. Ele é carregado uma vez num banco novo. Depois, edite tudo em **Assinaturas**.
 
+## Resumo
+
+A página **Resumo** é a visão direta de um mês: quanto entrou, quanto saiu e quanto sobrou (ou faltou), numa frase e em três números. Logo abaixo, de onde veio o dinheiro, para onde foi por categoria (com aviso quando uma passa bem do normal) e uma tabela mês a mês com a sobra média de um mês normal. Investimentos aparecem à parte, porque não são gasto.
+
 ## Como os números funcionam
 
 - **Livre para gastar** é a renda esperada do mês menos contas e assinaturas do mês, menos o que você separa antes, menos o gasto do dia a dia até agora.
@@ -107,12 +111,18 @@ Defina `TURSO_DATABASE_URL` e `TURSO_AUTH_TOKEN` no `.env`. As migrações rodam
 
 O Plutus escuta em 127.0.0.1. Para abrir de outro aparelho, coloque-o atrás de HTTPS (Tailscale, Cloudflare Tunnel, um proxy reverso) e defina `HOST=0.0.0.0` e `PUBLIC_ORIGIN=https://seu-host`. Se ele estiver acessível antes de existir uma senha, imprime no console um código de configuração de uso único, para ninguém tomar a frente.
 
+### Instalar como app
+
+O Plutus é um PWA. No Android e no Chrome ou Edge do computador, use "Instalar app" no menu do navegador. No iPhone, abra no Safari e toque em Compartilhar → Adicionar à Tela de Início. Ele abre em tela cheia, com atalhos para Transações, Gastos, Metas e Investimentos.
+
+O service worker (`assets/sw.js`) guarda só os arquivos estáticos com hash em `/assets/`. Páginas e `/api` sempre vão à rede, porque a página carrega seus dados depois de destravada. Nada financeiro fica no aparelho. Sem internet, aparece uma tela de "Sem conexão". Para mudar o ícone, edite `assets/icon.svg` e rode `bun scripts/icons.ts`.
+
 ## Atalhos
 
 | Tecla | Faz |
 | --- | --- |
 | ⌘K / Ctrl K | Busca páginas, estabelecimentos e ações |
-| 1 – 9, 0 | Vai para uma página |
+| 1 – 9, 0 | Vai para uma das dez primeiras páginas |
 | / | Busca transações |
 | H | Esconde ou mostra todos os valores |
 
