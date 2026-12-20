@@ -72,7 +72,7 @@ A página **Análises** mostra estatística feita só com o seu histórico: taxa
 O Plutus tem um servidor MCP (stdio) para agentes consultarem e ajustarem os dados. O `.mcp.json` na raiz já o registra para o Claude Code. Em outro cliente:
 
 ```json
-{ "mcpServers": { "plutus": { "command": "bun", "args": ["src/mcp/server.ts"] } } }
+{ "mcpServers": { "plutus-local": { "command": "bun", "args": ["src/mcp/server.ts"] } } }
 ```
 
 ### MCP remoto (app publicado)
