@@ -1,6 +1,8 @@
+import { aportesFor } from "./aportes.ts";
 import { category } from "./categories.ts";
 import { diffDays, formatDay, MONTHS, monthOf, relativeDayInline } from "./dates.ts";
 import { brl, brl0 } from "./money.ts";
+import { investPlan } from "./invest.ts";
 import { yearlyCost } from "./recurring.ts";
 import type { CategoryId, Snapshot } from "./types.ts";
 import { categoryAverage, idleCash, yearlyYield, type View } from "./view.ts";
@@ -66,7 +68,7 @@ export function insights(snapshot: Snapshot, view: View): Insight[] {
         title: `${item.name} subiu para ${brl(change.to)}`,
         body: `Era ${brl(change.from)}. São ${brl0(extra)} a mais por ano.`,
         to: "/subscriptions",
-        action: "Review",
+        action: "Revisar",
         weight: 80,
       });
     }
@@ -89,7 +91,7 @@ export function insights(snapshot: Snapshot, view: View): Insight[] {
         title: `${item.name} renova em ${formatDay(next)}`,
         body: `${brl(item.amount)} pelo ano. Decida antes da cobrança.`,
         to: "/subscriptions",
-        action: "Review",
+        action: "Revisar",
         weight: 60,
       });
     }
@@ -178,6 +180,21 @@ export function insights(snapshot: Snapshot, view: View): Insight[] {
         to: "/cash-flow",
         action: "Ver fluxo",
         weight: 25,
+      });
+    }
+  }
+  // Only once you follow the monthly routine, so nobody is told off for months before it.
+  if (snapshot.settings.aportes?.since) {
+    const { missed } = aportesFor(view, investPlan(view, snapshot), snapshot.settings);
+    if (missed) {
+      list.push({
+        id: `aporte:${missed.month}`,
+        tone: "warn",
+        title: `O aporte de ${MONTHS[Number(missed.month.slice(5)) - 1]} ficou para trás`,
+        body: `Entraram ${brl0(missed.applied)} de ${brl0(missed.planned)}. Dá para compensar este mês.`,
+        to: "/investments",
+        action: "Ver aportes",
+        weight: 78,
       });
     }
   }

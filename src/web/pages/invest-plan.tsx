@@ -12,6 +12,7 @@ import {
   scenarioColor,
 } from "@web/charts/stat-charts.tsx";
 import { run, useSnapshot, useView } from "@web/lib/data.ts";
+import { AportesPanel } from "./aportes.tsx";
 import { Field, Input, Money, Panel, Segmented, Select, Stat } from "@web/ui/kit.tsx";
 
 const pp = (value: number, digits = 1) =>
@@ -188,50 +189,27 @@ export function PlanView() {
             ))}
           </ol>
         </Panel>
-        <Panel
-          title="Todo mês"
-          aside={plan.monthly > 0 ? <Money value={plan.monthly} cents={false} /> : undefined}
-        >
-          {plan.monthly <= 0 ? (
-            <p className="text-soft">
-              Num mês normal não sobra dinheiro para investir. Comece pelos gastos na página de
-              Metas.
-            </p>
-          ) : (
-            <>
-              <p className="mb-4 text-13 text-soft">
-                A sobra de um mês normal.{" "}
-                {plan.reserveMonthsLeft
-                  ? `Vai toda para a reserva por ${plan.reserveMonthsLeft} ${plan.reserveMonthsLeft === 1 ? "mês" : "meses"}, depois segue o plano.`
-                  : "Cada parte vai para onde a carteira está mais longe do alvo, então quase nunca é preciso vender para rebalancear."}
-              </p>
-              <ul className="space-y-2.5">
-                {plan.monthlySplit.map((item) => (
-                  <li key={item.id} className="flex items-center gap-2.5">
-                    <span
-                      className="size-2.5 shrink-0 rounded-[3px]"
-                      style={{ background: color(item.id) }}
-                    />
-                    <span className="min-w-0 flex-1 truncate">{name(item.id)}</span>
-                    <span className="tab">
-                      <Money value={item.amount} cents={false} />
-                    </span>
-                  </li>
-                ))}
-              </ul>
+        <div className="grid content-start gap-4">
+          <AportesPanel />
+          {plan.monthly > 0 && (
+            <p className="px-1 text-13 text-faint">
+              {plan.reserveMonthsLeft
+                ? `Tudo vai para a reserva por ${plan.reserveMonthsLeft} ${plan.reserveMonthsLeft === 1 ? "mês" : "meses"}, depois segue o plano.`
+                : "Cada parte vai para onde a carteira está mais longe do alvo, então quase nunca é preciso vender para rebalancear."}
               {current.plan.extras.some((value) => value > 0) && (
-                <p className="mt-4 text-13 text-faint">
+                <>
+                  {" "}
                   O 13º e as férias (
                   <Money
                     value={current.plan.extras.reduce((sum, value) => sum + value, 0)}
                     cents={false}
                   />{" "}
                   por ano) seguem a mesma divisão, ou vão para uma meta.
-                </p>
+                </>
               )}
-            </>
+            </p>
           )}
-        </Panel>
+        </div>
       </div>
 
       <Panel title={`Os próximos ${plan.horizonYears} anos, em dinheiro de hoje`}>

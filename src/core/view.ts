@@ -540,4 +540,4 @@ export function yearlyYield(snapshot: Snapshot, amount: number): number {
 }
 
 export const goalStart = (goal: Goal, current: View) =>
-  goal.kind === "networth" ? current.netWorth : goal.saved;
+  goal.kind === "save" ? goal.saved : current.netWorth;

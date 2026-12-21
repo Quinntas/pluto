@@ -1,7 +1,7 @@
 import { fold } from "./classify.ts";
 import { addMonths, diffMonths } from "./dates.ts";
 import { rateFor } from "./forecast.ts";
-import type { Goal, Holding, Market, RiskProfile, Snapshot } from "./types.ts";
+import type { AssetClass, Goal, Holding, Market, RiskProfile, Snapshot } from "./types.ts";
 import type { View } from "./view.ts";
 
 /**
@@ -22,7 +22,7 @@ import type { View } from "./view.ts";
  * Everything here is an estimate for planning, not a promise or an individual recommendation.
  */
 
-export type AssetId = "pos" | "ipca" | "fii" | "br" | "global";
+export type AssetId = AssetClass;
 export const ASSET_IDS: AssetId[] = ["pos", "ipca", "fii", "br", "global"];
 
 export interface Asset {
@@ -489,8 +489,10 @@ export interface InvestPlan {
   longTerm: number;
   /** Amount per class now and in the plan, idle cash included. */
   rows: { id: AssetId | "idle"; now: number; target: number }[];
-  /** Normal month's surplus to invest, and where each real of it goes. */
+  /** Amount to invest each month, and where each real of it goes. */
   monthly: number;
+  /** True when you set the monthly amount; otherwise it is a normal month's surplus. */
+  monthlyChosen: boolean;
   monthlySplit: { id: AssetId; amount: number }[];
   /** Months of saving until the reserve is full, when it is not. */
   reserveMonthsLeft: number | null;
@@ -514,7 +516,7 @@ export function investPlan(
   snapshot: Pick<Snapshot, "settings" | "market" | "goals">,
 ): InvestPlan {
   const { settings, market } = snapshot;
-  const key = `${JSON.stringify(settings.investor)}|${settings.assumptions.reserveMonths}|${market.asOf}|${JSON.stringify(snapshot.goals)}`;
+  const key = `${JSON.stringify(settings.investor)}|${settings.assumptions.reserveMonths}|${settings.aportes?.monthly}|${market.asOf}|${JSON.stringify(snapshot.goals)}`;
   let byKey = cache.get(view);
   if (!byKey) cache.set(view, (byKey = new Map()));
   const hit = byKey.get(key);
@@ -585,7 +587,9 @@ function buildPlan(view: View, snapshot: Pick<Snapshot, "settings" | "market" | 
   }));
 
   // Monthly saving: fill the reserve first, then send each real where the plan is furthest behind.
-  const monthly = Math.max(0, Math.round(plan.surplus));
+  // What you decided to invest each month wins over what a normal month leaves.
+  const chosen = settings.aportes?.monthly ?? null;
+  const monthly = Math.max(0, Math.round(chosen ?? plan.surplus));
   const reserveNow = Math.min(
     reserveTarget,
     (now.get("pos") ?? 0) + Math.max(0, (now.get("idle") ?? 0) - buffer),
@@ -598,10 +602,11 @@ function buildPlan(view: View, snapshot: Pick<Snapshot, "settings" | "market" | 
   // Outcomes.
   const horizonYears = Math.min(15, Math.max(5, yearsToRetire));
   const months = horizonYears * 12;
-  // The nearest net worth goal, to show its chance and likely date under each choice.
+  // The nearest net worth or passive income goal, to show its chance and likely date under each
+  // choice. The simulation runs in today's money, which is how an income goal is measured too.
   const goal =
     snapshot.goals
-      .filter((item) => item.kind === "networth" && item.targetDate.slice(0, 7) > view.month)
+      .filter((item) => item.kind !== "save" && item.targetDate.slice(0, 7) > view.month)
       .toSorted((a, b) => (a.targetDate < b.targetDate ? -1 : 1))[0] ?? null;
   const contribution = Math.max(0, Math.round(plan.surplusWithExtras));
   const only = (asset: AssetId) => ASSET_IDS.map((id) => (id === asset ? 1 : 0));
@@ -632,7 +637,7 @@ function buildPlan(view: View, snapshot: Pick<Snapshot, "settings" | "market" | 
     mixes: [nowMix, safeMix, planMix],
     target: goal
       ? {
-          amount: goal.target - Math.max(0, view.netWorth - investable),
+          amount: goalAmount(goal, cm) - Math.max(0, view.netWorth - investable),
           month: Math.max(1, diffMonths(view.month, goal.targetDate.slice(0, 7))),
         }
       : null,
@@ -692,6 +697,7 @@ function buildPlan(view: View, snapshot: Pick<Snapshot, "settings" | "market" | 
     longTerm,
     rows,
     monthly,
+    monthlyChosen: chosen !== null,
     monthlySplit,
     reserveMonthsLeft,
     expected: {
@@ -715,6 +721,21 @@ function buildPlan(view: View, snapshot: Pick<Snapshot, "settings" | "market" | 
   };
   result.moves = movesFor(result);
   return result;
+}
+
+/**
+ * What can be taken from investments each year without eating the principal: what IPCA+ is expected
+ * to pay above inflation after tax, kept between 3.5% and 6%.
+ */
+export function withdrawalRateOf(cm: CapitalMarket): number {
+  const real = cm.assets.find((asset) => asset.id === "ipca")?.real ?? 4.5;
+  return Math.min(6, Math.max(3.5, real)) / 100;
+}
+
+/** The money a goal has to reach. A passive income goal asks for what pays it, in today's money. */
+export function goalAmount(goal: Goal, cm: CapitalMarket): number {
+  if (goal.kind !== "income") return goal.target;
+  return Math.round((goal.target * 12) / withdrawalRateOf(cm) / 100_000) * 100_000;
 }
 
 /** New money goes where the plan is furthest behind, so rebalancing rarely needs a sale. */

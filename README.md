@@ -55,6 +55,8 @@ A página **Resumo** é a visão direta de um mês: quanto entrou, quanto saiu e
 - **Projeção** roda centenas de futuros, cada um com seu caminho de CDI em torno do boletim Focus do Banco Central, inflação, retorno de ações se houver, ruído nos gastos e uma chance de alguns meses sem renda. O topo da página explica em linguagem simples quanto sobra num mês normal e na média do ano.
 - **Por categoria**: em **Gastos → Para onde cada categoria vai**, cada categoria tem histórico e previsão para 6 meses (tendência robusta de Theil–Sen, amortecida, com faixa de 8 em 10 meses).
 - **Metas** mostram a chance de chegar ao valor na data. Cada movimento possível (cancelar uma assinatura, segurar uma categoria, cortar tarifas, investir dinheiro parado) é simulado e ranqueado pelo quanto aumenta essa chance. **Montar meu plano** escolhe o conjunto mais fácil que chega a 80%.
+- **Renda passiva** é um tipo de meta: você diz quanto quer receber por mês, em dinheiro de hoje, e o Plutus calcula quanto precisa estar investido para viver só do rendimento acima da inflação (o que o Tesouro IPCA+ deve pagar depois do IR, entre 3,5% e 6% ao ano). A chance e a data são medidas em dinheiro de hoje.
+- **Reembolsos**: quando alguém te manda um Pix de volta depois que você pagou por essa pessoa (a parte do aluguel, a parte da viagem), o Plutus conta como reembolso. O valor abate dos gastos em vez de inflar a renda. Vale para quem recebeu dinheiro seu nos seis meses anteriores; empresas e salário ficam de fora. Em **Transações**, o tipo **Reembolso** faz isso à mão.
 
 ## Investimentos: o plano
 
@@ -63,6 +65,7 @@ Em **Investimentos → Plano**, escolha o perfil de risco, o ano de nascimento, 
 - **Reserva de emergência** no pós-fixado (meses do custo essencial: contas mais 3/4 do dia a dia).
 - **Carteira de longo prazo** em cinco classes: pós-fixado, IPCA+ e prefixados, fundos imobiliários, ações Brasil e ações globais. Os retornos esperados saem do boletim Focus (CDI, IPCA e dólar), já descontados IR e inflação, com metade de cada estimativa puxada para um prêmio igual por unidade de risco. A parte em risco segue a regra de Merton com o salário contado como capital humano (um CLT estável funciona como renda fixa), limitada pelo prazo até a aposentadoria e pelo perfil. A mistura vem de uma otimização de média e variância reamostrada (Michaud).
 - **Passo a passo**: quanto tirar da conta corrente, onde pôr, como dividir a sobra de cada mês (sempre para a classe mais abaixo do alvo, para não precisar vender), PGBL de até 12% da renda tributável na declaração completa, comparação de LCI/LCA pelo valor líquido e regra de rebalanceamento por faixas.
+- **Aportes do mês**: no dia em que o salário cai, a Visão geral mostra quanto investir e em quê. O valor é a sobra de um mês normal, ou o que você definir em **Mudar valor**. Cada classe se marca sozinha quando a aplicação aparece nas contas (CDB, Tesouro, ETF pelo nome), ou à mão. Se um mês ficar abaixo da metade do plano, o Plutus avisa no mês seguinte.
 - **Simulação de 15 anos** com caudas gordas (Student-t), comparando a carteira sugerida com deixar tudo no pós-fixado e com não fazer nada, e a data provável da sua meta de patrimônio.
 
 É planejamento com premissas explícitas, não recomendação individual de investimento.

@@ -364,6 +364,7 @@ function List({
                 {tx.date > today && <Pill>Futura</Pill>}
                 {tx.pending && <Pill>Pendente</Pill>}
                 {tx.installment && <Pill>{tx.installment}</Pill>}
+                {tx.kind === "expense" && tx.amount > 0 && <Pill tone="jade">Reembolso</Pill>}
                 {tx.note && <Pill>Nota</Pill>}
               </div>
             </div>
@@ -452,7 +453,7 @@ function Inspector({ tx, bare = false }: { tx: Transaction; bare?: boolean }) {
             run(
               { type: "tx.update", id: tx.id, kind },
               {
-                message: `Marcada como ${KIND_LABEL[kind].toLowerCase()}`,
+                message: `Marcada como ${kind === "expense" && tx.amount > 0 ? "reembolso" : KIND_LABEL[kind].toLowerCase()}`,
                 undo: { type: "tx.update", id: tx.id, kind: tx.kind },
               },
             )
@@ -464,11 +465,15 @@ function Inspector({ tx, bare = false }: { tx: Transaction; bare?: boolean }) {
                 ? "Investir"
                 : kind === "transfer"
                   ? "Transf."
-                  : KIND_LABEL[kind],
+                  : kind === "expense" && tx.amount > 0
+                    ? "Reembolso"
+                    : KIND_LABEL[kind],
           }))}
         />
         <p className="mt-1.5 text-13 text-faint">
-          Transferências e investimentos ficam fora dos gastos.
+          {tx.amount > 0
+            ? "Reembolso é alguém devolvendo um gasto seu: abate dos gastos em vez de contar como receita."
+            : "Transferências e investimentos ficam fora dos gastos."}
         </p>
       </div>
 

@@ -23,6 +23,7 @@ import { useSnapshot, useView } from "@web/lib/data.ts";
 import { href, Link } from "@web/lib/router.tsx";
 import { CategoryIcon } from "@web/ui/bits.tsx";
 import { Button, cx, Empty, Meter, Money, Page, Panel, Pill } from "@web/ui/kit.tsx";
+import { AportesBanner } from "./aportes.tsx";
 
 const TONE: Record<Insight["tone"], string> = {
   act: "bg-jade",
@@ -190,6 +191,8 @@ export function Overview() {
           )}
         </Panel>
       </section>
+
+      <AportesBanner />
 
       <section className="mt-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Tile label="Patrimônio" to="/investments" aside={<Spark values={networth} />}>
@@ -461,11 +464,19 @@ function GoalsSummary() {
                 </span>
               </div>
               <div className="mt-2">
-                <Meter value={Math.max(0, plan.start)} max={plan.goal.target} />
+                <Meter value={Math.max(0, plan.start)} max={plan.capital} />
               </div>
-              <div className="mt-1 flex justify-between text-13 text-faint">
+              <div className="mt-1 flex justify-between gap-3 text-13 text-faint">
                 <Money value={plan.start} cents={false} />
-                <Money value={plan.goal.target} cents={false} />
+                <span className="truncate">
+                  {plan.goal.kind === "income" && (
+                    <>
+                      <Money value={plan.goal.target} cents={false} />
+                      /mês ·{" "}
+                    </>
+                  )}
+                  <Money value={plan.capital} cents={false} />
+                </span>
               </div>
             </Link>
           </li>

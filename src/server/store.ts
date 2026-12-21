@@ -30,6 +30,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ignoredMonths: [],
   repeatMonths: [],
   investor: { profile: "moderado", birthYear: null, retireAge: 65 },
+  aportes: { monthly: null, since: null, done: {} },
 };
 
 export interface StoreFlags {
@@ -116,6 +117,7 @@ export class Store {
       assumptions: { ...DEFAULT_SETTINGS.assumptions, ...saved?.assumptions },
       deel: { ...DEFAULT_SETTINGS.deel, ...saved?.deel },
       investor: { ...DEFAULT_SETTINGS.investor, ...saved?.investor },
+      aportes: { ...DEFAULT_SETTINGS.aportes, ...saved?.aportes },
     };
   }
 

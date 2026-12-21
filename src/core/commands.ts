@@ -32,7 +32,7 @@ export const recurringSchema = z.object({
 const goalSchema = z.object({
   id,
   name,
-  kind: z.enum(["networth", "save"]),
+  kind: z.enum(["networth", "save", "income"]),
   target: positive,
   targetDate: day,
   saved: positive,
@@ -70,6 +70,13 @@ const settingsPatchSchema = z
       profile: z.enum(["conservador", "moderado", "arrojado"]),
       birthYear: z.number().int().min(1920).max(2020).nullable(),
       retireAge: z.number().int().min(35).max(90),
+    }),
+    aportes: z.object({
+      monthly: positive.nullable(),
+      since: month.nullable(),
+      done: z
+        .record(month, z.array(z.enum(["pos", "ipca", "fii", "br", "global"])).max(5))
+        .refine((value) => Object.keys(value).length <= 240, "Meses demais"),
     }),
   })
   .partial();

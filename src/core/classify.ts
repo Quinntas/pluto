@@ -226,9 +226,13 @@ export function classify(tx: RawTx, rules: Rule[] = []): Classified {
   return { merchant, category: known && known !== "salary" ? known : "other", kind: "expense" };
 }
 
+const REFUND = /devolu|ressarc|saldo credor|estorno/;
+const REFUND_DAYS = 15;
+
 /**
  * Finds money moved between your own accounts: same amount, opposite direction, different account,
- * within three days. Both sides become transfers so nothing is counted twice.
+ * within three days (fifteen when one side says it is a refund, like a card returning a credit
+ * balance). Both sides become transfers so nothing is counted twice.
  */
 export function pairTransfers<
   T extends Pick<Transaction, "id" | "accountId" | "date" | "amount" | "raw" | "kind" | "edited">,
@@ -250,12 +254,19 @@ export function pairTransfers<
         (other) =>
           !paired.has(other.id) &&
           other.accountId !== tx.accountId &&
-          Math.abs(diffDays(tx.date, other.date)) <= 3,
+          Math.abs(diffDays(tx.date, other.date)) <= REFUND_DAYS,
       )
       .sort((a, b) => Math.abs(diffDays(tx.date, a.date)) - Math.abs(diffDays(tx.date, b.date)))[0];
     if (!match) continue;
     const text = `${fold(tx.raw)} ${fold(match.raw)}`;
-    if (!/pix|ted|doc|transf|pagamento|fatura|devolu|ressarc|saldo credor/.test(text)) continue;
+    // A card giving back a credit balance can take over a week to land in the account.
+    const near = Math.abs(diffDays(tx.date, match.date)) <= 3;
+    if (
+      near
+        ? !/pix|ted|doc|transf|pagamento|fatura|devolu|ressarc|saldo credor/.test(text)
+        : !REFUND.test(text)
+    )
+      continue;
     paired.add(tx.id);
     paired.add(match.id);
   }
@@ -277,4 +288,50 @@ export function pairTransfers<
     paired.add(back.id);
   }
   return paired;
+}
+
+const RECEIVED = /pix recebido|transferencia recebida|ted recebida|recebimento (de )?(pix|ted)/;
+const COMPANY =
+  /\b(ltda|s\.?a|s\/a|eireli|me|mei|epp|banco|bank|instituicao|pagamentos|tecnologia)\b/;
+
+/**
+ * Money a person sends back after you paid for them, like a partner's share of the rent or a
+ * friend's part of a trip. It shows up as income, but it only undoes spending, so counting it as
+ * income would inflate both what you earn and what you spend.
+ *
+ * Someone counts as a person you split costs with when you also sent them money as an expense
+ * within six months before or two months after. The incoming Pix then becomes a reimbursement:
+ * an expense with a positive amount, in the category you usually pay them for. Salary, companies
+ * and anything edited by hand are left alone. Returns the new category for each changed id.
+ */
+export function findReimbursements<
+  T extends Pick<
+    Transaction,
+    "id" | "date" | "amount" | "raw" | "merchant" | "kind" | "category" | "edited"
+  >,
+>(txs: T[]): Map<string, CategoryId> {
+  const sent = new Map<string, T[]>();
+  for (const tx of txs) {
+    if (tx.amount >= 0 || tx.kind !== "expense") continue;
+    const key = fold(tx.merchant);
+    const list = sent.get(key);
+    if (list) list.push(tx);
+    else sent.set(key, [tx]);
+  }
+  const found = new Map<string, CategoryId>();
+  for (const tx of txs) {
+    if (tx.edited || tx.amount <= 0 || tx.kind !== "income" || tx.category !== "income") continue;
+    const key = fold(tx.merchant);
+    if (key.length < 5 || COMPANY.test(key) || !RECEIVED.test(fold(tx.raw))) continue;
+    const paid = (sent.get(key) ?? []).filter((other) => {
+      const days = diffDays(other.date, tx.date);
+      return days <= 180 && days >= -60;
+    });
+    if (paid.length === 0) continue;
+    const counts = new Map<CategoryId, number>();
+    for (const other of paid) counts.set(other.category, (counts.get(other.category) ?? 0) + 1);
+    const usual = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "other";
+    found.set(tx.id, usual);
+  }
+  return found;
 }

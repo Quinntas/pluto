@@ -7,6 +7,7 @@
  */
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { aportesFor } from "../core/aportes.ts";
 import { category, CATEGORY_IDS } from "../core/categories.ts";
 import { commandSchema } from "../core/commands.ts";
 import { fold } from "../core/classify.ts";
@@ -269,6 +270,8 @@ export function createPlutusServer(store: Store): McpServer {
       const result = project(plan, {
         paths: 800,
         target: input.target === undefined ? undefined : input.target * 100,
+        // The target is read in the same money as the table it comes with.
+        real: input.todaysMoney === true,
       });
       const bands = input.todaysMoney ? result.real : result.bands;
       return text({
@@ -327,7 +330,9 @@ export function createPlutusServer(store: Store): McpServer {
   server.registerTool(
     "list_goals",
     {
-      description: "Goals with the chance of reaching each one and the monthly amount needed.",
+      description:
+        "Goals with the chance of reaching each one and the monthly amount needed. A goal of kind " +
+        "income targets a monthly passive income in today's money; capitalNeeded is what pays it.",
       inputSchema: z.object({ scope: scopeField }),
     },
     async ({ scope }) => {
@@ -338,6 +343,9 @@ export function createPlutusServer(store: Store): McpServer {
           return {
             ...goal,
             target: reais(goal.target),
+            ...(goal.kind === "income"
+              ? { targetIs: "monthly income, today's money", capitalNeeded: reais(plan.capital) }
+              : {}),
             saved: reais(goal.saved),
             status: plan.status,
             chance: Math.round(plan.chance * 100),
@@ -439,7 +447,8 @@ export function createPlutusServer(store: Store): McpServer {
         "Medium and long-term investment plan: emergency reserve, suggested mix across five asset " +
         "classes (pós-fixado, IPCA+/prefixados, FIIs, ações Brasil, ações globais) from Focus " +
         "survey data, the risk profile behind it, current vs target amounts, step-by-step moves, how " +
-        "to split the monthly surplus, PGBL tax savings and 15-year simulations against keeping " +
+        "to split the monthly amount (the surplus, or settings.aportes.monthly when set), this " +
+        "month's investing checklist, PGBL tax savings and 15-year simulations against keeping " +
         "money idle or all in pós-fixado. Returns are after tax and inflation unless marked nominal.",
       inputSchema: z.object({ scope: scopeField }),
     },
@@ -493,8 +502,31 @@ export function createPlutusServer(store: Store): McpServer {
         })),
         monthly: {
           amount: reais(plan.monthly),
+          setByUser: plan.monthlyChosen,
           split: plan.monthlySplit.map((item) => ({ id: item.id, amount: reais(item.amount) })),
         },
+        thisMonth: (() => {
+          const aportes = aportesFor(current, plan, snapshot.settings);
+          return {
+            month: aportes.month,
+            salaryArrived: aportes.salaryDay,
+            invested: reais(aportes.applied),
+            investedWithoutClass: reais(aportes.unknown),
+            done: aportes.done,
+            checklist: aportes.items.map((item) => ({
+              id: item.id,
+              planned: reais(item.amount),
+              seen: reais(item.applied),
+              tickedByHand: item.ticked,
+              done: item.done,
+            })),
+            missedLastMonth: aportes.missed && {
+              month: aportes.missed.month,
+              planned: reais(aportes.missed.planned),
+              invested: reais(aportes.missed.applied),
+            },
+          };
+        })(),
         moves: plan.moves.map((move) => ({
           title: move.title,
           detail: move.body,

@@ -1,5 +1,5 @@
 import { and, eq, gte, inArray } from "drizzle-orm";
-import { classify, pairTransfers } from "../core/classify.ts";
+import { classify, findReimbursements, pairTransfers } from "../core/classify.ts";
 import { addDays, diffDays } from "../core/dates.ts";
 import type { Account, Transaction } from "../core/types.ts";
 import * as t from "./db/schema.ts";
@@ -241,13 +241,24 @@ export async function mergeWindow(
   await store.saveTransactions(merged);
 }
 
-/** Marks both sides of moves between your own accounts, across every bank. */
+/**
+ * Marks both sides of moves between your own accounts, across every bank, and money people send
+ * back after you paid for them as reimbursements.
+ */
 export async function linkTransfers(store: Store) {
   const all = await store.db.select().from(t.transactions);
   const paired = pairTransfers(all);
-  const changed = all
-    .filter((tx) => paired.has(tx.id) && tx.kind !== "transfer")
-    .map((tx): Transaction => ({ ...tx, kind: "transfer", category: "other" }));
+  const linked = all.map((tx): Transaction =>
+    paired.has(tx.id) && tx.kind !== "transfer"
+      ? { ...tx, kind: "transfer", category: "other" }
+      : tx,
+  );
+  const refunds = findReimbursements(linked);
+  const changed = linked.flatMap((tx, index): Transaction[] => {
+    const category = refunds.get(tx.id);
+    if (category) return [{ ...tx, kind: "expense", category }];
+    return tx === all[index] ? [] : [tx];
+  });
   await store.saveTransactions(changed);
 }
 

@@ -97,11 +97,17 @@ const EQUITY_VOL = 0.22 / Math.sqrt(12);
 
 export function project(
   input: PlanInput,
-  options: { paths?: number; target?: number } = {},
+  options: {
+    paths?: number;
+    target?: number;
+    /** Compare the target in today's money instead of future reais. */
+    real?: boolean;
+  } = {},
 ): Projection {
   const { months, assumptions: a, market } = input;
   const paths = options.paths ?? 600;
   const { target } = options;
+  const realTarget = options.real === true;
   const step = months <= 72 ? 1 : months <= 180 ? 3 : 6;
   const points: number[] = [];
   for (let index = 0; index <= months; index += step) points.push(index);
@@ -158,7 +164,8 @@ export function project(
         (nominal[position] as Float64Array)[path] = total;
         (real[position] as Float64Array)[path] = total / price;
       }
-      if (target !== undefined && reached[path] === -1 && total >= target) reached[path] = index;
+      const measured = realTarget ? total / price : total;
+      if (target !== undefined && reached[path] === -1 && measured >= target) reached[path] = index;
       if (index === months) break;
 
       const calendar = startMonth + index;

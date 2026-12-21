@@ -127,7 +127,11 @@ export interface Recurring {
 export interface Goal {
   id: string;
   name: string;
-  kind: "networth" | "save";
+  /**
+   * networth: everything you have reaches the target. save: a pot fed by part of the surplus.
+   * income: enough invested to live on, where target is the monthly income in today's money.
+   */
+  kind: "networth" | "save" | "income";
   target: number;
   targetDate: string;
   saved: number;
@@ -181,6 +185,19 @@ export interface Investor {
   retireAge: number;
 }
 
+/** The five classes of the investment plan, from safest to riskiest. */
+export type AssetClass = "pos" | "ipca" | "fii" | "br" | "global";
+
+/** The monthly investing routine: how much goes in on salary day, and what was ticked off. */
+export interface AporteSettings {
+  /** Amount to invest each month in cents. Null means the surplus of a normal month. */
+  monthly: number | null;
+  /** First month (YYYY-MM) to follow, so a month skipped before it is not flagged. */
+  since: string | null;
+  /** Asset classes marked as done by hand, per month. */
+  done: Record<string, AssetClass[]>;
+}
+
 export interface Settings {
   people: Person[];
   me: string;
@@ -195,6 +212,7 @@ export interface Settings {
   /** Of those, the ones that happen every year, like a vacation trip. Their extra cost repeats. */
   repeatMonths: string[];
   investor: Investor;
+  aportes: AporteSettings;
 }
 
 export interface YearRate {

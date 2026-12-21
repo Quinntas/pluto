@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { applyCommand } from "../src/core/apply.ts";
-import { classify, matchesText, merchantName, pairTransfers } from "../src/core/classify.ts";
+import { aportesFor, assetFromText } from "../src/core/aportes.ts";
+import {
+  classify,
+  findReimbursements,
+  matchesText,
+  merchantName,
+  pairTransfers,
+} from "../src/core/classify.ts";
 import { addMonths, diffMonths, shiftDate } from "../src/core/dates.ts";
 import { learnLevel, project, steadyLevel, type PlanInput } from "../src/core/forecast.ts";
 import { projectSeries, theilSen } from "../src/core/outlook.ts";
@@ -11,9 +18,12 @@ import {
   assetOf,
   capitalMarket,
   cholesky,
+  goalAmount,
+  investPlan,
   optimize,
   portfolioVol,
   simulate,
+  withdrawalRateOf,
 } from "../src/core/invest.ts";
 import { changepoints, mannKendall } from "../src/core/stats.ts";
 import { parseDate, parseDeel, parseStatement } from "../src/core/importers.ts";
@@ -285,6 +295,15 @@ describe("forecast", () => {
     expect(result.reach.at(-1)).toBeGreaterThan(result.reach[12] ?? 1);
     expect(result.eta).not.toBeNull();
   });
+  test("a target in today's money is reached later than the same number in future reais", () => {
+    const nominal = project(input(), { target: 50_000_000 });
+    const real = project(input(), { target: 50_000_000, real: true });
+    expect(real.eta).not.toBeNull();
+    expect(real.eta as number).toBeGreaterThan(nominal.eta as number);
+    // Where it says half the futures made it, the median in today's money has made it too.
+    const band = real.real.find((item) => item.index >= (real.eta as number));
+    expect(band?.p50).toBeGreaterThanOrEqual(50_000_000 * 0.97);
+  });
   test("is deterministic, so two scenarios differ only by the decision", () => {
     expect(project(input()).final.p50).toBe(project(input()).final.p50);
   });
@@ -441,6 +460,193 @@ describe("model", () => {
     expect(last.p50).toBeLessThan(150 + 6 * 10);
     expect(last.p10).toBeLessThanOrEqual(last.p50);
     expect(last.p90).toBeGreaterThanOrEqual(last.p50);
+  });
+});
+
+describe("reimbursements", () => {
+  test("money a person sends back after you paid them lowers spending instead of counting as income", () => {
+    const txs = [
+      tx({
+        id: "out",
+        date: "2026-11-02",
+        amount: -250_000,
+        merchant: "Beltrana Souza",
+        category: "housing",
+      }),
+      tx({
+        id: "back",
+        date: "2026-12-05",
+        amount: 120_000,
+        kind: "income",
+        category: "income",
+        merchant: "Beltrana Souza",
+        raw: "Pix recebido - Beltrana Souza",
+      }),
+      tx({
+        id: "stranger",
+        date: "2026-12-06",
+        amount: 50_000,
+        kind: "income",
+        category: "income",
+        merchant: "Ciclano Lima",
+        raw: "Pix recebido - Ciclano Lima",
+      }),
+      tx({
+        id: "salary",
+        date: "2026-12-05",
+        amount: 900_000,
+        kind: "income",
+        category: "salary",
+        merchant: "Beltrana Souza",
+        raw: "Pix recebido - Beltrana Souza",
+      }),
+    ];
+    const found = findReimbursements(txs);
+    expect([...found.entries()]).toEqual([["back", "housing"]]);
+  });
+  test("companies and hand edits are never reimbursements", () => {
+    const txs = [
+      tx({ id: "out", date: "2026-11-02", amount: -10_000, merchant: "Acme Tecnologia" }),
+      tx({
+        id: "in",
+        date: "2026-12-05",
+        amount: 10_000,
+        kind: "income",
+        category: "income",
+        merchant: "Acme Tecnologia",
+        raw: "Pix recebido - Acme Tecnologia",
+      }),
+      tx({ id: "out2", date: "2026-11-02", amount: -10_000, merchant: "Beltrana Souza" }),
+      tx({
+        id: "edited",
+        date: "2026-12-05",
+        amount: 10_000,
+        kind: "income",
+        category: "income",
+        merchant: "Beltrana Souza",
+        raw: "Pix recebido - Beltrana Souza",
+        edited: true,
+      }),
+    ];
+    expect(findReimbursements(txs).size).toBe(0);
+  });
+  test("a card returning a credit balance pairs with the deposit a week later", () => {
+    const txs = [
+      tx({
+        id: "card",
+        accountId: "card",
+        date: "2026-10-15",
+        amount: -156_139,
+        raw: "DEVOLUCAO SALDO CREDOR",
+      }),
+      tx({
+        id: "bank",
+        accountId: "bank",
+        date: "2026-10-23",
+        amount: 156_139,
+        kind: "income",
+        raw: "Ressarcimento - pagamento cartão",
+      }),
+      // An ordinary Pix a week apart is not a pair.
+      tx({ id: "p1", accountId: "card", date: "2026-10-01", amount: -5_000, raw: "Pix enviado" }),
+      tx({
+        id: "p2",
+        accountId: "bank",
+        date: "2026-10-09",
+        amount: 5_000,
+        kind: "income",
+        raw: "Pix recebido",
+      }),
+    ];
+    expect([...pairTransfers(txs)].sort()).toEqual(["bank", "card"]);
+  });
+});
+
+describe("monthly investing", () => {
+  const snapshot = (transactions: Transaction[], aportes = DEFAULT_SETTINGS.aportes) =>
+    ({
+      today: "2026-12-20",
+      demo: false,
+      settings: {
+        ...DEFAULT_SETTINGS,
+        people: [{ id: "me", name: "Fulano" }],
+        investor: { profile: "moderado", birthYear: 1995, retireAge: 60 },
+        aportes,
+      },
+      market,
+      accounts: [{ id: "a", type: "checking", owner: "me", balance: 20_000_000, hidden: false }],
+      transactions,
+      holdings: [],
+      recurring: [],
+      payslips: [],
+      events: [],
+      goals: [],
+    }) as unknown as Snapshot;
+  const checklist = (state: Snapshot) => {
+    const current = view(state, "all");
+    return aportesFor(current, investPlan(current, state), state.settings);
+  };
+  test("reads the class from the bank text", () => {
+    expect(assetFromText("APLICACAO CDB LIQUIDEZ DIARIA")).toBe("pos");
+    expect(assetFromText("Tesouro IPCA+ 2035")).toBe("ipca");
+    expect(assetFromText("COMPRA IVVB11")).toBe("global");
+    expect(assetFromText("Transferência para corretora")).toBeNull();
+  });
+  test("splits the chosen amount and checks off what reached the investments", () => {
+    const aportes = {
+      monthly: 1_000_000,
+      since: "2026-12",
+      done: { "2026-12": ["global" as const] },
+    };
+    const state = snapshot(
+      [
+        tx({ id: "s", date: "2026-12-05", amount: 1_800_000, kind: "income", category: "salary" }),
+        tx({
+          id: "i",
+          date: "2026-12-06",
+          amount: -900_000,
+          kind: "investment",
+          raw: "Aplicacao CDB",
+        }),
+      ],
+      aportes,
+    );
+    const result = checklist(state);
+    expect(result.amount).toBe(1_000_000);
+    expect(result.chosen).toBe(true);
+    expect(result.salaryDay).toBe("2026-12-05");
+    const sum = result.items.reduce((total, item) => total + item.amount, 0);
+    expect(Math.abs(sum - 1_000_000)).toBeLessThan(10);
+    expect(result.applied).toBe(900_000);
+    expect(result.items.find((item) => item.id === "global")?.done).toBe(true);
+  });
+  test("flags last month only once you follow the routine", () => {
+    const old = [
+      tx({ id: "s", date: "2026-11-05", amount: 1_800_000, kind: "income", category: "salary" }),
+    ];
+    const off = checklist(snapshot(old, { monthly: 1_000_000, since: null, done: {} }));
+    expect(off.missed).toBeNull();
+    const on = checklist(snapshot(old, { monthly: 1_000_000, since: "2026-11", done: {} }));
+    expect(on.missed).toEqual({ month: "2026-11", planned: 1_000_000, applied: 0 });
+  });
+  test("a passive income goal asks for what pays it from the real return", () => {
+    const cm = capitalMarket(market, "2026-12-20");
+    const rate = withdrawalRateOf(cm);
+    expect(rate).toBeGreaterThanOrEqual(0.035);
+    expect(rate).toBeLessThanOrEqual(0.06);
+    const goal = {
+      id: "g",
+      name: "Renda",
+      kind: "income" as const,
+      target: 650_000,
+      targetDate: "2031-12-01",
+      saved: 0,
+      share: 100,
+      moves: [],
+      createdAt: "2026-12-20",
+    };
+    expect(Math.abs(goalAmount(goal, cm) - (650_000 * 12) / rate)).toBeLessThanOrEqual(50_000);
+    expect(goalAmount({ ...goal, kind: "networth" }, cm)).toBe(650_000);
   });
 });
 

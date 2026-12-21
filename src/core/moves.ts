@@ -1,6 +1,7 @@
 import { CATEGORIES } from "./categories.ts";
 import { diffMonths, monthOf } from "./dates.ts";
-import { monthlyRate, project, type PlanInput, type Projection } from "./forecast.ts";
+import { monthlyRate, project, rateFor, type PlanInput, type Projection } from "./forecast.ts";
+import { capitalMarket, goalAmount, withdrawalRateOf } from "./invest.ts";
 import { brl0, pct } from "./money.ts";
 import { monthlyCost, yearlyCost } from "./recurring.ts";
 import type { Goal, Snapshot } from "./types.ts";
@@ -147,8 +148,18 @@ export interface RankedMove extends Move {
   lift: number;
 }
 
+/** Yearly share of the money a passive income goal lives on, from today's market. */
+export const withdrawalRate = (snapshot: Pick<Snapshot, "market" | "today">) =>
+  withdrawalRateOf(capitalMarket(snapshot.market, snapshot.today));
+
+/** The amount a goal has to reach. For a passive income goal, in today's money. */
+export const goalCapital = (snapshot: Pick<Snapshot, "market" | "today">, goal: Goal) =>
+  goalAmount(goal, capitalMarket(snapshot.market, snapshot.today));
+
 export interface GoalPlan {
   goal: Goal;
+  /** What the goal has to reach: the target, or for passive income the money that pays it. */
+  capital: number;
   start: number;
   months: number;
   projection: Projection;
@@ -173,7 +184,9 @@ export function planGoal(
 ): GoalPlan {
   const months = Math.max(1, diffMonths(view.month, monthOf(goal.targetDate)));
   const start = goalStart(goal, view);
-  const networth = goal.kind === "networth";
+  const networth = goal.kind !== "save";
+  const real = goal.kind === "income";
+  const capital = goalCapital(snapshot, goal);
   // Idle cash sits outside a savings pot, so that move only applies to net worth goals.
   const usable = listMoves(snapshot, view).filter((move) => networth || move.id !== "idle");
   const chosen = usable.filter((move) => selected.includes(move.id));
@@ -186,7 +199,7 @@ export function planGoal(
   const run = (moves: Move[]) =>
     project(
       moves.reduce((current, move) => move.apply(current), input),
-      { paths: PATHS, target: goal.target },
+      { paths: PATHS, target: capital, real },
     );
   const base = run(chosen);
   const chance = base.reach[months] ?? 0;
@@ -207,28 +220,47 @@ export function planGoal(
     .sort((a, b) => b.lift - a.lift || (b.sooner ?? 0) - (a.sooner ?? 0) || b.monthly - a.monthly);
 
   const freed = chosen.reduce((total, move) => total + move.monthly, 0);
-  const done = start >= goal.target;
+  const done = start >= capital;
   return {
     goal,
+    capital,
     start,
     months,
     projection: base,
     chance: done ? 1 : chance,
     eta: done ? 0 : base.eta,
-    needed: neededPerMonth(snapshot, goal.target, start, months),
+    needed: neededPerMonth(snapshot, capital, start, months, real),
     contributing: Math.round(((view.plan.surplus + freed) * goal.share) / 100),
     status: done ? "done" : chance >= 0.75 ? "on-track" : chance >= 0.4 ? "tight" : "off-track",
     moves,
   };
 }
 
-function neededPerMonth(snapshot: Snapshot, target: number, start: number, months: number) {
+/**
+ * The steady monthly saving that reaches the target at the expected after-tax return. A target in
+ * today's money grows only by the return above inflation, and the savings are taken to keep pace.
+ */
+function neededPerMonth(
+  snapshot: Snapshot,
+  target: number,
+  start: number,
+  months: number,
+  real = false,
+) {
   const { cdiMultiple, taxOnGains } = snapshot.settings.assumptions;
-  const rates = snapshot.market.focus.selic.slice(0, Math.max(1, Math.ceil(months / 12)));
-  const average = rates.length
-    ? rates.reduce((total, rate) => total + rate.median, 0) / rates.length
-    : snapshot.market.cdi;
-  const rate = monthlyRate(((average * cdiMultiple * (1 - taxOnGains / 100)) / 10_000) * 100);
+  const { market } = snapshot;
+  const firstYear = Number(snapshot.today.slice(0, 4));
+  const years = Array.from(
+    { length: Math.max(1, Math.ceil(months / 12)) },
+    (_, i) => firstYear + i,
+  );
+  const average = (pick: (year: number) => number) =>
+    years.reduce((total, year) => total + pick(year), 0) / years.length;
+  const cdi = average((year) => rateFor(market.focus.selic, year, market.selic).median);
+  const net = (cdi * cdiMultiple * (1 - taxOnGains / 100)) / 10_000;
+  const inflation =
+    average((year) => rateFor(market.focus.ipca, year, market.ipca12m).median) / 100;
+  const rate = monthlyRate((real ? (1 + net) / (1 + inflation) - 1 : net) * 100);
   const growth = (1 + rate) ** months;
   const missing = target - start * growth;
   if (missing <= 0) return 0;

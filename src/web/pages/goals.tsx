@@ -1,8 +1,15 @@
 import { Flag, Pencil, Plus, Sparkles, Wand2 } from "lucide-react";
 import { useDeferredValue, useMemo, useState } from "react";
 import { addMonths, durationLabel, formatMonthYear, monthOf } from "@core/dates.ts";
-import { brl0, brlCompact } from "@core/money.ts";
-import { buildPlan, comfortableMonths, planGoal, type GoalPlan } from "@core/moves.ts";
+import { brl0, brlCompact, pct } from "@core/money.ts";
+import {
+  buildPlan,
+  comfortableMonths,
+  goalCapital,
+  planGoal,
+  withdrawalRate,
+  type GoalPlan,
+} from "@core/moves.ts";
 import type { Goal } from "@core/types.ts";
 import { Legend, TimeChart, TipRows } from "@web/charts/time-chart.tsx";
 import { newId, run, useSnapshot, useView } from "@web/lib/data.ts";
@@ -37,6 +44,23 @@ const STATUS: Record<
   tight: { label: "Apertada", tone: "warn" },
   "off-track": { label: "Fora do caminho", tone: "bad" },
 };
+
+const KIND_NOTE: Record<Goal["kind"], string> = {
+  save: "Dinheiro separado para uma coisa, abastecido pela sobra do mês.",
+  networth: "Tudo o que você tem menos as faturas, incluindo investimentos.",
+  income:
+    "Quanto você quer receber por mês dos investimentos, em dinheiro de hoje, sem gastar o que juntou.",
+};
+
+/** The goal's target as people say it: a passive income is per month. */
+function TargetLabel({ goal }: { goal: Goal }) {
+  return (
+    <>
+      <Money value={goal.target} cents={false} />
+      {goal.kind === "income" && "/mês"}
+    </>
+  );
+}
 
 const chanceTone = (chance: number) =>
   chance >= 0.75 ? "text-jade-ink" : chance >= 0.4 ? "text-warn" : "text-bad";
@@ -95,6 +119,13 @@ export function Goals() {
       note: "Tudo o que você tem",
     },
     {
+      name: "Renda passiva",
+      kind: "income" as const,
+      target: 500_000,
+      months: 120,
+      note: "Viver do que os investimentos rendem",
+    },
+    {
       name: "Algo grande",
       kind: "save" as const,
       target: 5_000_000,
@@ -122,7 +153,7 @@ export function Goals() {
             O Plutus simula centenas de futuros para cada meta e ordena cada mudança possível pelo
             quanto ela ajuda.
           </Empty>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {templates.map((template) => (
               <button
                 key={template.name}
@@ -143,6 +174,7 @@ export function Goals() {
                 <div className="mt-0.5 text-13 text-soft">{template.note}</div>
                 <div className="mt-3 text-lg font-medium">
                   <Money value={template.target} cents={false} />
+                  {template.kind === "income" && "/mês"}
                 </div>
               </button>
             ))}
@@ -171,11 +203,11 @@ export function Goals() {
                   <Pill tone={STATUS[summary.status].tone}>{STATUS[summary.status].label}</Pill>
                 </div>
                 <div className="mt-3">
-                  <Meter value={Math.max(0, summary.start)} max={summary.goal.target} />
+                  <Meter value={Math.max(0, summary.start)} max={summary.capital} />
                 </div>
                 <div className="mt-1.5 flex justify-between text-13 text-faint">
                   <span>
-                    <Money value={summary.goal.target} cents={false} />
+                    <TargetLabel goal={summary.goal} />
                   </span>
                   <span>{formatMonthYear(monthOf(summary.goal.targetDate))}</span>
                 </div>
@@ -203,7 +235,9 @@ function Detail({ goal, onEdit }: { goal: Goal; onEdit: () => void }) {
   const laterGoal = useDeferredValue(goal);
   const plan = useMemo(() => planGoal(later, laterView, laterGoal), [later, laterView, laterGoal]);
   const comfortable = comfortableMonths(plan);
-  const bands = plan.projection.bands.filter(
+  // A passive income goal is measured in today's money, so its chart is too.
+  const income = goal.kind === "income";
+  const bands = (income ? plan.projection.real : plan.projection.bands).filter(
     (band) => band.index <= Math.max(plan.months + 12, (plan.eta ?? 0) + 6),
   );
   const save = (next: string[]) => run({ type: "goal.save", value: { ...goal, moves: next } });
@@ -234,9 +268,20 @@ function Detail({ goal, onEdit }: { goal: Goal; onEdit: () => void }) {
           <div className="min-w-0">
             <h2 className="truncate text-lg font-semibold tracking-tight">{goal.name}</h2>
             <p className="text-soft">
-              <Money value={goal.target} cents={false} /> até {date} ·{" "}
-              {goal.kind === "networth" ? "patrimônio" : `caixinha, ${goal.share}% da sobra`}
+              <TargetLabel goal={goal} /> até {date} ·{" "}
+              {goal.kind === "networth"
+                ? "patrimônio"
+                : goal.kind === "income"
+                  ? "renda passiva"
+                  : `caixinha, ${goal.share}% da sobra`}
             </p>
+            {income && (
+              <p className="mt-1 text-13 text-faint">
+                Pede <Money value={plan.capital} cents={false} /> investidos em dinheiro de hoje,
+                tirando {pct(withdrawalRate(snapshot) * 100)} ao ano acima da inflação, o que o
+                Tesouro IPCA+ deve pagar depois do IR.
+              </p>
+            )}
           </div>
           <Button variant="ghost" size="icon" aria-label="Editar meta" onClick={onEdit}>
             <Pencil />
@@ -301,7 +346,7 @@ function Detail({ goal, onEdit }: { goal: Goal; onEdit: () => void }) {
             <Legend
               items={[
                 { label: "Mais provável", color: "var(--jade)" },
-                { label: "8 in 10 futures", color: "var(--jade)", wash: true },
+                { label: "8 em 10 futuros", color: "var(--jade)", wash: true },
                 { label: "Alvo", color: "var(--soft)", dash: true },
               ]}
             />
@@ -326,7 +371,7 @@ function Detail({ goal, onEdit }: { goal: Goal; onEdit: () => void }) {
                 end: true,
               },
             ]}
-            reference={{ value: goal.target, label: brlCompact(goal.target) }}
+            reference={{ value: plan.capital, label: brlCompact(plan.capital) }}
             marks={[{ at: plan.months, label: date }]}
             xTicks={xTicksFor(bands.at(-1)?.index ?? 12, current.month)}
             tooltip={(index) => {
@@ -402,10 +447,10 @@ function Detail({ goal, onEdit }: { goal: Goal; onEdit: () => void }) {
                           <span className="text-jade-ink">+{Math.round(move.lift * 100)} pts</span>
                         )}
                         {(move.sooner ?? 0) > 0 && (
-                          <span className="text-ink">{durationLabel(move.sooner ?? 0)} sooner</span>
+                          <span className="text-ink">{durationLabel(move.sooner ?? 0)} antes</span>
                         )}
                         {move.monthly > 0 && (
-                          <span className="text-faint">frees {brl0(move.monthly)}/mo</span>
+                          <span className="text-faint">libera {brl0(move.monthly)}/mês</span>
                         )}
                       </div>
                     </div>
@@ -496,13 +541,10 @@ function GoalDialog({ value, onClose }: { value: Goal; onClose: () => void }) {
             options={[
               { value: "save", label: "Caixinha" },
               { value: "networth", label: "Patrimônio" },
+              { value: "income", label: "Renda passiva" },
             ]}
           />
-          <p className="-mt-2 text-13 text-faint">
-            {draft.kind === "save"
-              ? "Dinheiro separado para uma coisa, abastecido pela sobra do mês."
-              : "Tudo o que você tem menos as faturas, incluindo investimentos."}
-          </p>
+          <p className="-mt-2 text-13 text-faint">{KIND_NOTE[draft.kind]}</p>
           <Field label="Nome">
             {(id) => (
               <Input
@@ -514,7 +556,7 @@ function GoalDialog({ value, onClose }: { value: Goal; onClose: () => void }) {
             )}
           </Field>
           <div className="grid grid-cols-2 gap-4">
-            <Field label="Alvo">
+            <Field label={draft.kind === "income" ? "Renda por mês" : "Alvo"}>
               {(id) => (
                 <MoneyInput
                   id={id}
@@ -535,6 +577,12 @@ function GoalDialog({ value, onClose }: { value: Goal; onClose: () => void }) {
               )}
             </Field>
           </div>
+          {draft.kind === "income" && draft.target > 0 && (
+            <p className="text-13 text-soft">
+              Pede cerca de <Money value={goalCapital(snapshot, draft)} cents={false} /> investidos,
+              em dinheiro de hoje.
+            </p>
+          )}
           {draft.kind === "save" && (
             <>
               <Field label="Já guardado">
