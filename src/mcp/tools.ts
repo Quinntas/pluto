@@ -8,6 +8,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { aportesFor } from "../core/aportes.ts";
+import { cardsFor } from "../core/cards.ts";
 import { category, CATEGORY_IDS } from "../core/categories.ts";
 import { commandSchema } from "../core/commands.ts";
 import { fold } from "../core/classify.ts";
@@ -181,6 +182,60 @@ export function createPlutusServer(store: Store): McpServer {
           editedByUser: tx.edited,
         })),
       });
+    },
+  );
+
+  server.registerTool(
+    "list_card_bills",
+    {
+      description:
+        "Credit cards with their bills (faturas), oldest first, named by the month they are due. " +
+        "total is what the bank charged, or the purchases so far on an open bill; spent is purchases " +
+        "minus refunds. Pass a month to also get that bill's purchases.",
+      inputSchema: z.object({
+        scope: scopeField,
+        accountId: z.string().optional().describe("One card. Default: all"),
+        month: z.string().optional().describe("Month the bill is due, YYYY-MM"),
+      }),
+    },
+    async ({ scope, accountId, month }) => {
+      const { snapshot, current } = await load(scope);
+      return text(
+        cardsFor(snapshot, current)
+          .filter((card) => !accountId || card.account.id === accountId)
+          .map(({ account, statements, open, dates }) => ({
+            accountId: account.id,
+            name: account.name,
+            institution: account.institution,
+            limit: account.creditLimit === null ? null : reais(account.creditLimit),
+            openBill: open.month,
+            datesFrom: dates,
+            bills: statements
+              .filter((bill) => !month || bill.month === month)
+              .map((bill) => ({
+                month: bill.month,
+                due: bill.due,
+                purchasesFrom: bill.from,
+                purchasesUntil: bill.until,
+                status: bill.status,
+                total: reais(bill.total),
+                totalFromBank: bill.official,
+                spent: reais(bill.spent),
+                installments: reais(bill.installments),
+                paid: reais(bill.paid),
+                purchases: month
+                  ? bill.txs.map((tx) => ({
+                      id: tx.id,
+                      date: tx.date,
+                      amount: reais(-tx.amount),
+                      merchant: tx.merchant,
+                      category: tx.category,
+                      installment: tx.installment,
+                    }))
+                  : bill.txs.length,
+              })),
+          })),
+      );
     },
   );
 

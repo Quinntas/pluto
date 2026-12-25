@@ -52,6 +52,7 @@ A página **Resumo** é a visão direta de um mês: quanto entrou, quanto saiu e
 - **Livre para gastar** é a renda esperada do mês menos contas e assinaturas do mês, menos o que você separa antes, menos o gasto do dia a dia até agora.
 - **Gasto do dia a dia** usa os últimos 12 meses, com mais peso para os recentes (meia-vida de 6 meses). Meses muito fora da curva são aparados automaticamente.
 - **Meses atípicos**: na **Projeção**, toque num mês (uma viagem, uma mudança) para tirá-lo da média. Toque de novo para marcá-lo como **atípico todo ano**: o que ele custou acima do normal vira um gasto anual naquele mês.
+- **Cartões**: cada cartão com as suas faturas, pelo mês em que vencem: total, vencimento, se foi paga, gasto por categoria, lançamentos e parcelas que já estão nas próximas. Totais e datas vêm do banco (Open Finance). O banco só liga uma compra à fatura depois do vencimento, então na fatura aberta o Plutus deduz o fechamento pelas anteriores. Se o banco não informar datas, digite os dias em **Informar as datas**.
 - **Projeção** roda centenas de futuros, cada um com seu caminho de CDI em torno do boletim Focus do Banco Central, inflação, retorno de ações se houver, ruído nos gastos e uma chance de alguns meses sem renda. O topo da página explica em linguagem simples quanto sobra num mês normal e na média do ano.
 - **Por categoria**: em **Gastos → Para onde cada categoria vai**, cada categoria tem histórico e previsão para 6 meses (tendência robusta de Theil–Sen, amortecida, com faixa de 8 em 10 meses).
 - **Meses sem salário**: entre um emprego e outro, use **Renda e fluxo → Fiquei sem salário**. O salário e os extras saem da projeção e do mês atual nesse período, os aportes param e o plano de investimentos passa a pedir liquidez diária. Rescisão, multa do FGTS e seguro-desemprego entram como eventos na **Projeção**.
@@ -92,7 +93,7 @@ O app publicado também responde MCP em `https://seu-dominio/mcp` (Streamable HT
 claude mcp add --transport http plutus https://seu-dominio/mcp --header "Authorization: Bearer plutus_..."
 ```
 
-Ferramentas: `get_summary`, `query_transactions`, `spending_by_category`, `category_outlook`, `run_forecast`, `investment_plan`, `statistics`, `list_recurring`, `list_goals`, `list_payslips`, `month_history` e `run_command` (as mesmas ações da interface, como recategorizar ou criar metas). Valores em reais. O MCP local (stdio) abre o banco direto, sem senha, então só o rode na sua máquina. O app aberto atualiza sozinho quando o MCP grava algo.
+Ferramentas: `get_summary`, `query_transactions`, `spending_by_category`, `list_card_bills`, `category_outlook`, `run_forecast`, `investment_plan`, `statistics`, `list_recurring`, `list_goals`, `list_payslips`, `month_history` e `run_command` (as mesmas ações da interface, como recategorizar ou criar metas). Valores em reais. O MCP local (stdio) abre o banco direto, sem senha, então só o rode na sua máquina. O app aberto atualiza sozinho quando o MCP grava algo.
 
 ## Docker e Dokploy
 

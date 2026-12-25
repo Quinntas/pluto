@@ -19,12 +19,15 @@ export function MonthColumns({
   selected,
   onSelect,
   mode = "both",
+  label = "Gasto",
   height = 210,
 }: {
-  months: MonthTotals[];
+  months: Pick<MonthTotals, "month" | "income" | "spent">[];
   selected: string;
   onSelect: (month: string) => void;
   mode?: "both" | "spent";
+  /** What the spending column is called. */
+  label?: string;
   height?: number;
 }) {
   const [ref, width] = useWidth();
@@ -124,7 +127,7 @@ export function MonthColumns({
         >
           <div className="mb-1 font-medium">{formatMonthYear(active.month)}</div>
           {both && <Row label="Entrou" value={brl0(active.income)} />}
-          <Row label="Gasto" value={brl0(active.spent)} />
+          <Row label={label} value={brl0(active.spent)} />
           {both && <Row label="Sobrou" value={brl0(active.income - active.spent)} />}
         </div>
       )}

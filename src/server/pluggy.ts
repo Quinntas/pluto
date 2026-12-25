@@ -38,7 +38,20 @@ export interface PluggyTransaction {
   status: "PENDING" | "POSTED" | null;
   type: "DEBIT" | "CREDIT";
   operationType?: string | null;
-  creditCardMetadata: { installmentNumber?: number; totalInstallments?: number } | null;
+  creditCardMetadata: {
+    installmentNumber?: number;
+    totalInstallments?: number;
+    /** Only on Open Finance, and only once the bill is due. */
+    billId?: string | null;
+  } | null;
+}
+
+export interface PluggyBill {
+  id: string;
+  dueDate: string;
+  billClosingDate?: string | null;
+  totalAmount: number;
+  minimumPaymentAmount?: number | null;
 }
 
 export interface PluggyInvestment {
@@ -141,6 +154,7 @@ export class Pluggy {
   accounts = (itemId: string) => this.pages<PluggyAccount>("/accounts", `itemId=${itemId}`);
   investments = (itemId: string) =>
     this.pages<PluggyInvestment>("/investments", `itemId=${itemId}`);
+  bills = (accountId: string) => this.pages<PluggyBill>("/bills", `accountId=${accountId}`);
   transactions = (accountId: string, from: string) =>
     this.cursor<PluggyTransaction>("/v2/transactions", `accountId=${accountId}&dateFrom=${from}`);
 

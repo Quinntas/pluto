@@ -27,11 +27,20 @@ import {
 } from "../src/core/invest.ts";
 import { changepoints, mannKendall } from "../src/core/stats.ts";
 import { parseDate, parseDeel, parseStatement } from "../src/core/importers.ts";
+import { statementsFor, usualBill } from "../src/core/cards.ts";
 import { insights } from "../src/core/insights.ts";
 import { brl, brlCompact, parseMoney } from "../src/core/money.ts";
 import { plannedStates } from "../src/core/planned.ts";
 import { detectRecurring, trackRecurring, upcoming } from "../src/core/recurring.ts";
-import type { Assumptions, Market, Recurring, Snapshot, Transaction } from "../src/core/types.ts";
+import type {
+  Account,
+  Assumptions,
+  Bill,
+  Market,
+  Recurring,
+  Snapshot,
+  Transaction,
+} from "../src/core/types.ts";
 
 const tx = (patch: Partial<Transaction>): Transaction => ({
   id: crypto.randomUUID(),
@@ -44,6 +53,7 @@ const tx = (patch: Partial<Transaction>): Transaction => ({
   kind: "expense",
   pending: false,
   installment: null,
+  billId: null,
   note: null,
   edited: false,
   ...patch,
@@ -671,6 +681,105 @@ describe("monthly investing", () => {
     };
     expect(Math.abs(goalAmount(goal, cm) - (650_000 * 12) / rate)).toBeLessThanOrEqual(50_000);
     expect(goalAmount({ ...goal, kind: "networth" }, cm)).toBe(650_000);
+  });
+});
+
+describe("card bills", () => {
+  const account = { id: "a", type: "credit", dueDate: null } as unknown as Account;
+  const bill = (dueDate: string, total: number): Bill => ({
+    id: `b-${dueDate}`,
+    accountId: "a",
+    dueDate,
+    closeDate: null,
+    total,
+    minimum: null,
+  });
+  const buy = (date: string, amount: number, patch: Partial<Transaction> = {}) =>
+    tx({ date, amount: -amount, ...patch });
+  const pay = (date: string, amount: number) => tx({ date, amount, kind: "transfer" });
+  const months = (card: ReturnType<typeof statementsFor>) =>
+    Object.fromEntries(card.statements.map((item) => [item.month, item.spent]));
+
+  test("learns the closing day from past bills and applies it to the open one", () => {
+    // Due on the 10th and closing on the 3rd: a purchase on the 2nd is still in.
+    const past = ["2026-10", "2026-11", "2026-12"].flatMap((month) => {
+      const billId = `b-${month}-10`;
+      return [
+        buy(`${addMonths(month, -1)}-03`, 1_000, { billId }),
+        buy(`${month}-02`, 2_000, { billId }),
+      ];
+    });
+    const bills = ["2026-10-10", "2026-11-10", "2026-12-10"].map((due) => bill(due, 3_000));
+    const recent = [buy("2026-12-20", 500), buy("2027-01-02", 700), buy("2027-01-03", 900)];
+    const card = statementsFor(account, [...past, ...recent], bills, "2027-01-02");
+    expect(card.open.month).toBe("2027-01");
+    expect(card.open.due).toBe("2027-01-10");
+    expect(card.open.from).toBe("2026-12-03");
+    expect(card.open.until).toBe("2027-01-02");
+    expect(months(card)).toEqual({
+      "2026-10": 3_000,
+      "2026-11": 3_000,
+      "2026-12": 3_000,
+      "2027-01": 1_200,
+      "2027-02": 900,
+    });
+    expect(usualBill(card, "2027-01")).toBe(3_000);
+  });
+  test("later installments keep their own date and fall on their own bill", () => {
+    // This bank dates them on the 5th, after the bill stopped taking purchases on the 2nd.
+    const bills = ["2026-11-10", "2026-12-10"].map((due) => bill(due, 1_500));
+    const txs = [
+      buy("2026-10-03", 500, { billId: "b-2026-11-10" }),
+      buy("2026-11-02", 500, { billId: "b-2026-11-10" }),
+      buy("2026-11-05", 500, { billId: "b-2026-11-10", installment: "2/4" }),
+      buy("2026-11-03", 500, { billId: "b-2026-12-10" }),
+      buy("2026-12-02", 500, { billId: "b-2026-12-10" }),
+      buy("2026-12-05", 500, { billId: "b-2026-12-10", installment: "3/4" }),
+      buy("2026-12-05", 800),
+      buy("2027-01-05", 500, { installment: "4/4" }),
+    ];
+    const card = statementsFor(account, txs, bills, "2026-12-25");
+    expect(months(card)).toEqual({ "2026-11": 1_500, "2026-12": 1_500, "2027-01": 1_300 });
+    expect(card.open.installments).toBe(500);
+  });
+  test("tells paid, waiting and unseen payments apart", () => {
+    const bills = ["2026-10-10", "2026-11-10", "2026-12-28"].map((due) => bill(due, 10_000));
+    const txs = [
+      buy("2026-09-20", 10_000, { billId: "b-2026-10-10" }),
+      buy("2026-10-20", 10_000, { billId: "b-2026-11-10" }),
+      buy("2026-12-10", 10_000, { billId: "b-2026-12-28" }),
+      pay("2026-10-09", 10_000),
+    ];
+    const status = (list: Transaction[]) =>
+      statementsFor(account, list, bills, "2026-12-25").statements.map((item) => item.status);
+    expect(status(txs).slice(0, 3)).toEqual(["paid", "unpaid", "closed"]);
+    expect(status([...txs, pay("2026-11-10", 4_000)])[1]).toBe("unpaid");
+    expect(status([...txs, pay("2026-11-10", 10_000)])[1]).toBe("paid");
+  });
+  test("paying ahead lowers the open bill, and a reversed purchase does not count", () => {
+    const dates = { closeDay: 3, dueDay: 10 };
+    const txs = [
+      buy("2026-10-10", 1_000),
+      buy("2026-11-10", 5_000),
+      pay("2026-12-05", 7_000),
+      buy("2026-12-12", 6_000),
+      tx({ date: "2026-12-13", amount: -900, kind: "transfer" }),
+      tx({ date: "2026-12-13", amount: 900, kind: "transfer" }),
+    ];
+    const { open, statements } = statementsFor(account, txs, [], "2026-12-25", dates);
+    expect(statements.at(-2)).toMatchObject({ month: "2026-12", status: "paid", paid: 7_000 });
+    expect(open).toMatchObject({ month: "2027-01", spent: 6_000, total: 4_000 });
+  });
+  test("your dates place each purchase, and without any date the calendar month does", () => {
+    const txs = [buy("2026-11-27", 100), buy("2026-11-28", 200), buy("2026-12-25", 300)];
+    // Closes on the 28th for a bill due on the 5th of the next month.
+    const yours = statementsFor(account, txs, [], "2026-12-25", { closeDay: 28, dueDay: 5 });
+    expect(yours.dates).toBe("yours");
+    expect(months(yours)).toEqual({ "2026-12": 100, "2027-01": 500 });
+    const none = statementsFor(account, txs, [], "2026-12-25");
+    expect(none.dates).toBe("none");
+    expect(none.open.due).toBeNull();
+    expect(months(none)).toEqual({ "2026-11": 300, "2026-12": 300 });
   });
 });
 
