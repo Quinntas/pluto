@@ -77,6 +77,7 @@ const accounts: Account[] = [
     owner: "alex",
     last4: "3090",
     creditLimit: 800_000,
+    dueDate: shiftDate(`${thisMonth}-12`, 1),
   }),
   account({
     id: "bia",

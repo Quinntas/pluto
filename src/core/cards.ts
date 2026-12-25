@@ -36,12 +36,19 @@ export interface Card {
   statements: Statement[];
   /** The bill purchases land on today. */
   open: Statement;
-  /** Where the dates come from: the bank, you, or nowhere. */
-  dates: "bank" | "yours" | "none";
+  /**
+   * Where the dates come from: the bank's own bills, you, a due date from the bank with a closing
+   * day worked out from it, or nowhere.
+   */
+  dates: "bank" | "yours" | "guess" | "none";
 }
 
 /** Days between the last purchase day and the due date, when no bill tells us better. */
 const USUAL_GAP = 8;
+
+/** Of the gaps that explain the data equally well, the one closest to what banks usually do. */
+const mostUsual = (gaps: number[]) =>
+  gaps.toSorted((a, b) => Math.abs(a - USUAL_GAP) - Math.abs(b - USUAL_GAP))[0] as number;
 
 const isLaterInstallment = (tx: Transaction) =>
   tx.installment !== null && !tx.installment.startsWith("1/");
@@ -51,9 +58,14 @@ const atDay = (month: string, day: number) =>
 
 /**
  * Learns how long before the due date a bill stops taking purchases, from purchases whose bill the
- * bank told us. Picks the gap that explains the most of them, and the middle one when several do.
+ * bank told us. Picks the gap that explains the most of them; `choose` settles a tie.
  */
-function learnGap(linked: { date: string; due: string }[], low: number, high: number) {
+function learnGap(
+  linked: { date: string; due: string }[],
+  low: number,
+  high: number,
+  choose: (gaps: number[]) => number,
+) {
   if (linked.length === 0) return null;
   const days = linked.map((item) => ({
     before: diffDays(item.date, item.due),
@@ -69,7 +81,48 @@ function learnGap(linked: { date: string; due: string }[], low: number, high: nu
       gaps = [gap];
     } else if (misses === best) gaps.push(gap);
   }
-  return gaps[Math.floor(gaps.length / 2)] as number;
+  return choose(gaps);
+}
+
+/** The first bill still taking purchases on a date. */
+function firstMonth(date: string, until: (month: string) => string) {
+  let month = addMonths(monthOf(date), -1);
+  while (until(month) < date) month = addMonths(month, 1);
+  return month;
+}
+
+/**
+ * Without bills from the bank, what you paid still gives the closing day away: with the right one,
+ * the purchases of a bill add up to a payment made soon after, to the cent.
+ */
+function gapFromPayments(txs: Transaction[], dueIn: (month: string) => string) {
+  const byDay = new Map<string, number>();
+  const payments: Transaction[] = [];
+  for (const tx of txs) {
+    if (tx.kind !== "transfer") byDay.set(tx.date, (byDay.get(tx.date) ?? 0) - tx.amount);
+    else if (tx.amount > 0) payments.push(tx);
+  }
+  let best = 0;
+  let gaps: number[] = [];
+  for (let gap = 0; gap <= 21; gap += 1) {
+    const until = (month: string) => addDays(dueIn(month), -gap);
+    const spent = new Map<string, number>();
+    for (const [date, amount] of byDay) {
+      const month = firstMonth(date, until);
+      spent.set(month, (spent.get(month) ?? 0) + amount);
+    }
+    const hits = [...spent].filter(([month, total]) => {
+      const closed = until(month);
+      return payments.some(
+        (tx) => tx.amount === total && tx.date > closed && diffDays(closed, tx.date) <= 45,
+      );
+    }).length;
+    if (hits > best) {
+      best = hits;
+      gaps = [gap];
+    } else if (hits === best) gaps.push(gap);
+  }
+  return best > 0 ? mostUsual(gaps) : null;
 }
 
 /** Splits one card's transactions into its bills. */
@@ -83,7 +136,7 @@ export function statementsFor(
   const billMonth = new Map(bills.map((bill) => [bill.id, monthOf(bill.dueDate)]));
   const dueOf = new Map(bills.map((bill) => [bill.id, bill.dueDate]));
   const last = bills.toSorted((a, b) => (a.dueDate < b.dueDate ? -1 : 1)).at(-1);
-  const dates = last ? "bank" : yours ? "yours" : account.dueDate ? "bank" : "none";
+  const dates = last ? "bank" : yours ? "yours" : account.dueDate ? "guess" : "none";
   const anchor = last?.dueDate ?? account.dueDate;
   const dueDay = last || !yours ? Number(anchor?.slice(8, 10) ?? 31) : yours.dueDay;
 
@@ -92,23 +145,6 @@ export function statementsFor(
     const due = tx.billId ? dueOf.get(tx.billId) : undefined;
     return due ? [{ date: tx.date, due, later: isLaterInstallment(tx) }] : [];
   });
-  const closing = last?.closeDate ? diffDays(last.closeDate, last.dueDate) + 1 : null;
-  const gap =
-    learnGap(
-      linked.filter((item) => !item.later),
-      0,
-      21,
-    ) ??
-    closing ??
-    USUAL_GAP;
-  // Banks date the second installment onwards by the bill, not by the purchase, so they keep
-  // their own distance to the due date.
-  const laterGap =
-    learnGap(
-      linked.filter((item) => item.later),
-      -21,
-      21,
-    ) ?? gap;
 
   const dueIn = (month: string) => {
     const sent = bills.filter((bill) => monthOf(bill.dueDate) === month).map((b) => b.dueDate);
@@ -116,6 +152,27 @@ export function statementsFor(
     if (last && account.dueDate && monthOf(account.dueDate) === month) return account.dueDate;
     return atDay(month, dueDay);
   };
+  const closing = last?.closeDate ? diffDays(last.closeDate, last.dueDate) + 1 : null;
+  const gap =
+    learnGap(
+      linked.filter((item) => !item.later),
+      0,
+      21,
+      mostUsual,
+    ) ??
+    closing ??
+    (dates === "guess" ? gapFromPayments(txs, dueIn) : null) ??
+    USUAL_GAP;
+  // Banks date the second installment onwards by the bill, not by the purchase, so they keep
+  // their own distance to the due date. Any nearby gap may fit them; the middle one is safest.
+  const laterGap =
+    learnGap(
+      linked.filter((item) => item.later),
+      -21,
+      21,
+      (gaps) => gaps[Math.floor(gaps.length / 2)] as number,
+    ) ?? gap;
+
   /** Last day that lands on the bill due in a month. */
   const until = (month: string, later = false) => {
     if (dates === "none") return atDay(month, 31);
@@ -125,11 +182,8 @@ export function statementsFor(
     }
     return addDays(dueIn(month), -(later ? laterGap : gap));
   };
-  const monthFor = (date: string, later = false) => {
-    let month = addMonths(monthOf(date), -1);
-    while (until(month, later) < date) month = addMonths(month, 1);
-    return month;
-  };
+  const monthFor = (date: string, later = false) =>
+    firstMonth(date, (month) => until(month, later));
 
   const byMonth = new Map<string, Transaction[]>();
   for (const tx of charges) {
@@ -153,7 +207,6 @@ export function statementsFor(
   }
 
   const statements: Statement[] = [];
-  let left = 0;
   for (let month = first; month <= end; month = addMonths(month, 1)) {
     const sent = bills.filter((bill) => monthOf(bill.dueDate) === month);
     const list = (byMonth.get(month) ?? []).toSorted((a, b) => (a.date < b.date ? 1 : -1));
@@ -165,22 +218,13 @@ export function statementsFor(
       if (tx.installment) installments -= tx.amount;
       byCategory.set(tx.category, (byCategory.get(tx.category) ?? 0) - tx.amount);
     }
-    // Paying more than the previous bill asked for is money ahead on this one. The first bill on
-    // record may be missing purchases, so what was paid for it says nothing about the next.
-    const before = statements.at(-1);
-    const known = before && (before.official || statements.length > 1);
-    const ahead = known ? Math.max(0, (paidIn.get(month) ?? 0) + left - before.total) : 0;
     const official = sent.length > 0;
-    const total = official
-      ? sent.reduce((sum, bill) => sum + bill.total, 0)
-      : Math.max(0, spent - ahead);
-    left = official ? 0 : Math.max(0, ahead - spent);
+    const total = official ? sent.reduce((sum, bill) => sum + bill.total, 0) : spent;
 
     const due = dates === "none" ? null : dueIn(month);
     const paid = Math.max(0, paidIn.get(addMonths(month, 1)) ?? 0);
-    // Some banks send the full total even when part of it was paid before closing.
-    const early = official && total >= spent * 0.99 ? ahead : 0;
-    const covered = total <= 0 || paid + early >= total - Math.max(100, total * 0.01);
+    // Our own sum can miss a purchase or two around the closing day, so it gets more slack.
+    const covered = total <= 0 || paid >= total - Math.max(100, total * (official ? 0.01 : 0.1));
     const status: StatementStatus =
       month > openMonth
         ? "future"

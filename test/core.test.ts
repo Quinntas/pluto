@@ -756,19 +756,43 @@ describe("card bills", () => {
     expect(status([...txs, pay("2026-11-10", 4_000)])[1]).toBe("unpaid");
     expect(status([...txs, pay("2026-11-10", 10_000)])[1]).toBe("paid");
   });
-  test("paying ahead lowers the open bill, and a reversed purchase does not count", () => {
-    const dates = { closeDay: 3, dueDay: 10 };
+  test("without bills from the bank, payments give the closing day away", () => {
+    // Due on the 14th. Only a bill running from the 5th to the 4th adds up to what was paid.
+    const due = { ...account, dueDate: "2027-01-14" } as Account;
     const txs = [
-      buy("2026-10-10", 1_000),
+      buy("2026-08-11", 2_270),
+      buy("2026-08-13", 198),
+      pay("2026-09-09", 2_468),
+      buy("2026-09-05", 198),
+      tx({ date: "2026-09-12", amount: 78 }),
+      buy("2026-09-22", 409),
+      pay("2026-10-05", 529),
+      buy("2026-10-05", 651),
+      buy("2026-10-17", 110),
+      pay("2026-11-06", 761),
+      buy("2026-12-05", 44),
+    ];
+    const card = statementsFor(due, txs, [], "2026-12-25");
+    expect(card.dates).toBe("guess");
+    expect(card.open).toMatchObject({ from: "2026-12-05", until: "2027-01-04", total: 44 });
+    expect(months(card)).toMatchObject({ "2026-09": 2_468, "2026-10": 529, "2026-11": 761 });
+    const status = card.statements.slice(0, 3).map((item) => item.status);
+    expect(status).toEqual(["paid", "paid", "paid"]);
+    // Nothing paid yet: fall back to what banks usually do.
+    const fresh = statementsFor(due, [buy("2026-12-05", 44)], [], "2026-12-25");
+    expect(fresh.open.until).toBe("2027-01-06");
+  });
+  test("a reversed purchase is neither spending nor a payment", () => {
+    const txs = [
       buy("2026-11-10", 5_000),
-      pay("2026-12-05", 7_000),
-      buy("2026-12-12", 6_000),
+      pay("2026-12-05", 5_000),
       tx({ date: "2026-12-13", amount: -900, kind: "transfer" }),
       tx({ date: "2026-12-13", amount: 900, kind: "transfer" }),
     ];
+    const dates = { closeDay: 3, dueDay: 10 };
     const { open, statements } = statementsFor(account, txs, [], "2026-12-25", dates);
-    expect(statements.at(-2)).toMatchObject({ month: "2026-12", status: "paid", paid: 7_000 });
-    expect(open).toMatchObject({ month: "2027-01", spent: 6_000, total: 4_000 });
+    expect(statements[0]).toMatchObject({ month: "2026-12", status: "paid", paid: 5_000 });
+    expect(open.spent).toBe(0);
   });
   test("your dates place each purchase, and without any date the calendar month does", () => {
     const txs = [buy("2026-11-27", 100), buy("2026-11-28", 200), buy("2026-12-25", 300)];
