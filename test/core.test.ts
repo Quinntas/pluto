@@ -794,6 +794,24 @@ describe("card bills", () => {
     expect(statements[0]).toMatchObject({ month: "2026-12", status: "paid", paid: 5_000 });
     expect(open.spent).toBe(0);
   });
+  test("a refund the bank calls a payment lowers the bill instead of paying it", () => {
+    const raw = "LOJA EXEMPLO     SAO PAULO  BRA";
+    const txs = [
+      buy("2026-11-10", 3_000, { raw, merchant: "Loja Exemplo", category: "shopping" }),
+      buy("2026-11-12", 500),
+      tx({
+        date: "2026-11-20",
+        amount: 2_900,
+        kind: "transfer",
+        raw: "LOJA EXEMPLO SAO PAULO BRA",
+      }),
+      tx({ date: "2026-12-05", amount: 600, kind: "transfer", raw: "PAGAMENTO ON LINE" }),
+    ];
+    const dates = { closeDay: 3, dueDay: 10 };
+    const [bill] = statementsFor(account, txs, [], "2026-12-25", dates).statements;
+    expect(bill).toMatchObject({ spent: 600, paid: 600, status: "paid" });
+    expect(bill?.byCategory.get("shopping")).toBe(100);
+  });
   test("your dates place each purchase, and without any date the calendar month does", () => {
     const txs = [buy("2026-11-27", 100), buy("2026-11-28", 200), buy("2026-12-25", 300)];
     // Closes on the 28th for a bill due on the 5th of the next month.

@@ -1,3 +1,4 @@
+import { fold } from "./classify.ts";
 import { addDays, addMonths, daysInMonth, diffDays, monthOf, shiftDate } from "./dates.ts";
 import type { Account, Bill, CardDates, CategoryId, Snapshot, Transaction } from "./types.ts";
 import type { View } from "./view.ts";
@@ -125,14 +126,31 @@ function gapFromPayments(txs: Transaction[], dueIn: (month: string) => string) {
   return best > 0 ? mostUsual(gaps) : null;
 }
 
+/**
+ * Some banks label a refund as a bill payment. It carries the same text as the purchase it returns,
+ * which a payment never does, so it goes back to being a refund.
+ */
+function withRefunds(txs: Transaction[]) {
+  const textOf = (tx: Transaction) => fold(tx.raw).replace(/\s+/g, " ").trim();
+  const bought = new Map<string, Transaction>();
+  for (const tx of txs) if (tx.kind === "expense" && tx.amount < 0) bought.set(textOf(tx), tx);
+  return txs.map((tx): Transaction => {
+    if (tx.kind !== "transfer" || tx.amount <= 0 || tx.edited || !tx.raw) return tx;
+    const purchase = bought.get(textOf(tx));
+    if (!purchase) return tx;
+    return { ...tx, kind: "expense", merchant: purchase.merchant, category: purchase.category };
+  });
+}
+
 /** Splits one card's transactions into its bills. */
 export function statementsFor(
   account: Account,
-  txs: Transaction[],
+  listed: Transaction[],
   bills: Bill[],
   today: string,
   yours: CardDates | null = null,
 ): Card {
+  const txs = withRefunds(listed);
   const billMonth = new Map(bills.map((bill) => [bill.id, monthOf(bill.dueDate)]));
   const dueOf = new Map(bills.map((bill) => [bill.id, bill.dueDate]));
   const last = bills.toSorted((a, b) => (a.dueDate < b.dueDate ? -1 : 1)).at(-1);
