@@ -1,5 +1,5 @@
 import { fold } from "./classify.ts";
-import { addMonths, diffMonths } from "./dates.ts";
+import { addMonths, diffMonths, formatMonthYear } from "./dates.ts";
 import { rateFor } from "./forecast.ts";
 import type { AssetClass, Goal, Holding, Market, RiskProfile, Snapshot } from "./types.ts";
 import type { View } from "./view.ts";
@@ -493,6 +493,8 @@ export interface InvestPlan {
   monthly: number;
   /** True when you set the monthly amount; otherwise it is a normal month's surplus. */
   monthlyChosen: boolean;
+  /** Last month (YYYY-MM) without a salary, when there is a pause ahead or going on. */
+  pausedUntil: string | null;
   monthlySplit: { id: AssetId; amount: number }[];
   /** Months of saving until the reserve is full, when it is not. */
   reserveMonthsLeft: number | null;
@@ -589,7 +591,9 @@ function buildPlan(view: View, snapshot: Pick<Snapshot, "settings" | "market" | 
   // Monthly saving: fill the reserve first, then send each real where the plan is furthest behind.
   // What you decided to invest each month wins over what a normal month leaves.
   const chosen = settings.aportes?.monthly ?? null;
-  const monthly = Math.max(0, Math.round(chosen ?? plan.surplus));
+  // Without a salary there is nothing new to invest.
+  const paused = plan.pause !== null && plan.pause.from <= view.month;
+  const monthly = paused ? 0 : Math.max(0, Math.round(chosen ?? plan.surplus));
   const reserveNow = Math.min(
     reserveTarget,
     (now.get("pos") ?? 0) + Math.max(0, (now.get("idle") ?? 0) - buffer),
@@ -672,7 +676,8 @@ function buildPlan(view: View, snapshot: Pick<Snapshot, "settings" | "market" | 
     };
   });
 
-  const pgbl = pgblFor(view);
+  // A pause lowers the year's taxable income, and a PGBL locks up money you may need.
+  const pgbl = plan.pause ? null : pgblFor(view);
   const fgts = view.pay?.fgtsTotal ?? 0;
   const result: InvestPlan = {
     cm,
@@ -698,6 +703,7 @@ function buildPlan(view: View, snapshot: Pick<Snapshot, "settings" | "market" | 
     rows,
     monthly,
     monthlyChosen: chosen !== null,
+    pausedUntil: plan.pause?.until ?? null,
     monthlySplit,
     reserveMonthsLeft,
     expected: {
@@ -791,6 +797,14 @@ function movesFor(plan: InvestPlan): Move[] {
   const idle = plan.rows.find((row) => row.id === "idle")?.now ?? 0;
   const extra = Math.max(0, idle - plan.buffer);
   const pos = plan.cm.assets[0]!;
+  if (plan.pausedUntil) {
+    moves.push({
+      id: "pause",
+      title: "Sem salário: deixe tudo com liquidez diária",
+      body: `Até ${formatMonthYear(plan.pausedUntil)}, guarde o dinheiro no pós-fixado com resgate diário e garantia do FGC. Ações, fundos imobiliários e títulos longos podem estar em baixa justo quando você precisar sacar.`,
+      worth: null,
+    });
+  }
   if (extra > 100_000) {
     moves.push({
       id: "idle",
@@ -823,7 +837,7 @@ function movesFor(plan: InvestPlan): Move[] {
     );
     moves.push({
       id: "long",
-      title: `Investir ${brl(plan.longTerm)} para o longo prazo`,
+      title: `${plan.pausedUntil ? "Quando o salário voltar: investir" : "Investir"} ${brl(plan.longTerm)} para o longo prazo`,
       body: `${parts.join(", ")}. Aplique de uma vez ou em 3 a 6 parcelas mensais se a oscilação incomodar; no longo prazo, aplicar logo costuma render mais.`,
       worth: null,
     });

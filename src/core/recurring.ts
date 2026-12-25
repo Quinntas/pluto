@@ -1,6 +1,6 @@
 import { fold, matchesText } from "./classify.ts";
 import { addDays, diffDays, monthOf, shiftDate } from "./dates.ts";
-import type { Cadence, Recurring, Transaction } from "./types.ts";
+import type { Cadence, Recurring, SalaryPause, Transaction } from "./types.ts";
 
 type Priced = Pick<Recurring, "amount" | "cadence">;
 
@@ -156,13 +156,25 @@ export interface Upcoming {
   item: Recurring;
 }
 
-export function upcoming(states: RecurringState[], today: string, days: number): Upcoming[] {
+export function upcoming(
+  states: RecurringState[],
+  today: string,
+  days: number,
+  pause: SalaryPause | null = null,
+): Upcoming[] {
   const until = addDays(today, days);
   const list: Upcoming[] = [];
   for (const { item, next } of states) {
     let date = next;
     while (date && date <= until && !(item.endDate && date > item.endDate)) {
-      list.push({ id: `${item.id}:${date}`, name: item.name, date, amount: item.amount, item });
+      const month = monthOf(date);
+      const paused =
+        item.kind === "income" &&
+        item.owner === pause?.owner &&
+        month >= pause.from &&
+        month <= pause.until;
+      if (!paused)
+        list.push({ id: `${item.id}:${date}`, name: item.name, date, amount: item.amount, item });
       date = advance(date, item.cadence);
     }
   }

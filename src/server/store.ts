@@ -31,6 +31,8 @@ export const DEFAULT_SETTINGS: Settings = {
   repeatMonths: [],
   investor: { profile: "moderado", birthYear: null, retireAge: 65 },
   aportes: { monthly: null, since: null, done: {} },
+  salaryPause: null,
+  planned: [],
 };
 
 export interface StoreFlags {

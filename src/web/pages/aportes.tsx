@@ -1,7 +1,7 @@
 import { Check, PiggyBank } from "lucide-react";
 import { useState } from "react";
 import { aportesFor, type Aportes } from "@core/aportes.ts";
-import { formatDay, formatMonthLong } from "@core/dates.ts";
+import { formatDay, formatMonthLong, formatMonthYear } from "@core/dates.ts";
 import { ASSET_IDS, investPlan, type AssetId } from "@core/invest.ts";
 import type { AporteSettings } from "@core/types.ts";
 import { ASSET_COLOR } from "@web/charts/stat-charts.tsx";
@@ -69,6 +69,7 @@ function Tick({
 export function AportesPanel() {
   const snapshot = useSnapshot();
   const aportes = useAportes();
+  const { pause } = useView().plan;
   const settings = snapshot.settings.aportes;
   const [editing, setEditing] = useState<number | null>(null);
   const { month, items } = aportes;
@@ -92,7 +93,8 @@ export function AportesPanel() {
     <Panel
       title={`Aportes de ${monthName(month)}`}
       aside={
-        editing === null && (
+        editing === null &&
+        !(pause && pause.from <= month) && (
           <button
             type="button"
             className="rounded-md px-1.5 py-0.5 text-jade-ink hover:bg-jade-wash"
@@ -145,8 +147,9 @@ export function AportesPanel() {
         </form>
       ) : aportes.amount <= 0 ? (
         <p className="text-soft">
-          Num mês normal não sobra dinheiro para investir. Defina um valor em “Mudar valor” ou
-          comece pelos gastos na página de Metas.
+          {pause && pause.from <= month
+            ? `Sem salário até ${formatMonthYear(pause.until)}, não há aporte a fazer. Eles voltam sozinhos no mês seguinte.`
+            : "Num mês normal não sobra dinheiro para investir. Defina um valor em “Mudar valor” ou comece pelos gastos na página de Metas."}
         </p>
       ) : (
         <>

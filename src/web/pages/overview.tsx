@@ -38,7 +38,10 @@ export function Overview() {
   const { pace, plan } = current;
   const hasTxs = current.txs.length > 0;
   const list = useMemo(() => insights(snapshot, current).slice(0, 5), [snapshot, current]);
-  const soon = useMemo(() => upcoming(current.recurring, current.today, 14), [current]);
+  const soon = useMemo(
+    () => upcoming(current.recurring, current.today, 14, plan.pause),
+    [current, plan],
+  );
   const thisMonth = current.monthMap.get(current.month);
   const last = current.months.at(-2);
   const networth = current.netWorthSeries.slice(-120).map((point) => point.value);
@@ -67,11 +70,19 @@ export function Overview() {
                 nos {pace.days - pace.day + 1} dias que faltam.
               </>
             ) : (
-              <>Você já passou da renda do mês, depois das contas e da reserva.</>
+              <>
+                {plan.incomeNow < plan.income
+                  ? "Sem salário este mês, isto sai do que você tem guardado."
+                  : "Você já passou da renda do mês, depois das contas e da reserva."}
+              </>
             )}
           </p>
           <dl className="mt-5 space-y-2 border-t pt-4 text-13">
-            <Line label="Renda esperada" value={plan.income} />
+            <Line
+              label="Renda esperada"
+              value={plan.incomeNow}
+              note={plan.incomeNow < plan.income ? "Sem salário este mês" : undefined}
+            />
             <Line
               label="Contas e assinaturas"
               value={-pace.committed}

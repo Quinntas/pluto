@@ -77,7 +77,7 @@ const ENOUGH = 0.95;
 export function aportesFor(
   view: View,
   plan: InvestPlan,
-  settings: Pick<Settings, "aportes">,
+  settings: Pick<Settings, "aportes" | "salaryPause">,
 ): Aportes {
   const { month } = view;
   const ticks = new Set(settings.aportes?.done?.[month] ?? []);
@@ -112,8 +112,11 @@ export function aportesFor(
   // ticked. Months before you started following are left alone.
   const since = settings.aportes?.since ?? null;
   const previous = addMonths(month, -1);
+  // Nothing was due in a month without salary.
+  const pause = settings.salaryPause;
+  const paused = !!pause && previous >= pause.from && previous <= pause.until;
   let missed: Aportes["missed"] = null;
-  if (since && previous >= since && plan.monthly > 0) {
+  if (since && previous >= since && plan.monthly > 0 && !paused) {
     const before = appliedIn(view.txs, previous);
     const done = new Set(settings.aportes?.done?.[previous] ?? []);
     const all = plan.monthlySplit.every((split) => done.has(split.id));
