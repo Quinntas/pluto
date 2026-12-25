@@ -28,6 +28,10 @@ export interface PlanInput {
   /** Fraction of the surplus that counts toward this projection. */
   share: number;
   events: { index: number; amount: number }[];
+  /** Months without a salary: what stops coming in, from one month index to another, inclusive. */
+  pause?: { from: number; until: number; amount: number; extras: number[] };
+  /** Cash that moves into investments in a month, already decided. */
+  transfers?: { index: number; amount: number }[];
   assumptions: Assumptions;
   market: Market;
 }
@@ -142,6 +146,12 @@ export function project(
     if (index >= 0 && index <= months) eventAt[index] = (eventAt[index] as number) + amount;
   }
 
+  const transferAt = new Float64Array(months + 1);
+  for (const { index, amount } of input.transfers ?? []) {
+    if (index >= 0 && index <= months) transferAt[index] = (transferAt[index] as number) + amount;
+  }
+  const { pause } = input;
+
   for (let path = 0; path < paths; path += 1) {
     let cursor = (path * 6421) % TABLE;
     const draw = () => {
@@ -188,8 +198,13 @@ export function project(
       let fixed = input.fixed + (input.yearly[calendar % 12] ?? 0);
       for (const item of input.ending) if (index > item.until) fixed -= item.amount;
       // Yearly extras like the 13th salary grow with raises, like the salary itself.
-      const bonus = (input.yearlyIncome?.[calendar % 12] ?? 0) * growth;
-      const surplus = (gap ? 0 : income + bonus) - (fixed + everyday) * price;
+      let bonus = (input.yearlyIncome?.[calendar % 12] ?? 0) * growth;
+      let pay = income;
+      if (pause && index >= pause.from && index <= pause.until) {
+        pay = Math.max(0, pay - pause.amount * growth);
+        bonus = Math.max(0, bonus - (pause.extras[calendar % 12] ?? 0) * growth);
+      }
+      const surplus = (gap ? 0 : pay + bonus) - (fixed + everyday) * price;
 
       const bond = monthlyRate((cdi * a.cdiMultiple) / 100);
       const luck = draw();
@@ -210,6 +225,9 @@ export function project(
           cash += pull;
         }
       }
+      const moved = Math.min(transferAt[index] as number, Math.max(0, cash));
+      cash -= moved;
+      invested += moved;
       if (!broke && cash + invested < 0) {
         broke = true;
         ruined += 1;

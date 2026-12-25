@@ -94,6 +94,21 @@ describe("app", () => {
     expect((await response.json()).goals).toEqual([goal]);
   });
 
+  test("a salary pause is saved and refused when it ends before it starts", async () => {
+    const save = (from: string, until: string) =>
+      post("/api/command", {
+        type: "settings.save",
+        value: { salaryPause: { owner: "me", from, until } },
+      });
+    expect((await save("2027-03", "2027-01")).status).toBe(400);
+    const response = await save("2027-01", "2027-03");
+    expect((await response.json()).settings.salaryPause).toEqual({
+      owner: "me",
+      from: "2027-01",
+      until: "2027-03",
+    });
+  });
+
   test("statement import goes into a manual account only, once", async () => {
     await post("/api/command", {
       type: "account.add",

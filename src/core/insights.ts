@@ -47,6 +47,8 @@ export function insights(snapshot: Snapshot, view: View): Insight[] {
 
   for (const { item, next, lastCharge, change } of view.recurring) {
     if (item.kind === "income") {
+      const { pause } = view.plan;
+      if (pause && pause.owner === item.owner && pause.from <= view.month) continue;
       if (next && lastCharge && diffDays(next, today) > 2) {
         list.push({
           id: `late:${item.id}`,
@@ -133,6 +135,30 @@ export function insights(snapshot: Snapshot, view: View): Insight[] {
         weight: 70,
       });
     }
+  }
+
+  for (const { item, days, done } of view.planned) {
+    if (done || days > 45) continue;
+    const amount = brl0(item.amount);
+    list.push({
+      id: `planned:${item.id}`,
+      tone: days < 0 ? "warn" : days === 0 ? "act" : "info",
+      title:
+        days < 0
+          ? `A aplicação de ${amount} ainda não apareceu`
+          : days === 0
+            ? `Hoje é dia de aplicar ${amount}`
+            : `Aplicar ${amount} em ${formatDay(item.date)}`,
+      body:
+        days < 0
+          ? `${item.name}. Era para ${formatDay(item.date)}. Se já fez, marque como feita.`
+          : days === 0
+            ? `${item.name}.`
+            : `${item.name}. ${days === 1 ? "Falta 1 dia" : `Faltam ${days} dias`}.`,
+      to: "/investments",
+      action: "Ver aplicação",
+      weight: days <= 0 ? 97 : 72,
+    });
   }
 
   const idle = idleCash(view);

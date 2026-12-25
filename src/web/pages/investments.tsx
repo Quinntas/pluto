@@ -27,6 +27,7 @@ import {
 } from "@web/ui/kit.tsx";
 import { DatePicker } from "@web/ui/pickers.tsx";
 import { PlanView } from "./invest-plan.tsx";
+import { PlannedPanel } from "./planned.tsx";
 
 const TYPES = [
   { value: "FIXED_INCOME", label: "Renda fixa" },
@@ -190,6 +191,8 @@ export function Investments() {
               </Link>
             </div>
           )}
+
+          <PlannedPanel />
 
           <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
             <Panel

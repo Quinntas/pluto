@@ -18,6 +18,7 @@ import { PayChart } from "@web/charts/pay-chart.tsx";
 import { report, run, useScope, useSnapshot, useView } from "@web/lib/data.ts";
 import { setQuery, useLocation } from "@web/lib/router.tsx";
 import { Button, Empty, Money, Page, Panel, Pill, Stat } from "@web/ui/kit.tsx";
+import { SalaryPauseNote } from "./salary-pause.tsx";
 import { MonthSwitch } from "./spending.tsx";
 
 export function CashFlow() {
@@ -168,6 +169,7 @@ function IncomePanel() {
           </li>
         )}
       </ul>
+      <SalaryPauseNote />
       {extras.length > 0 && (
         <div className="mt-4 border-t pt-4">
           <div className="mb-2 text-13 font-medium">Extras que voltam todo ano</div>

@@ -94,6 +94,12 @@ export function createPlutusServer(store: Store): McpServer {
             amount: reais(item.amount),
           })),
         },
+        salaryPause: snapshot.settings.salaryPause,
+        plannedInvestments: current.planned.map(({ item, done }) => ({
+          ...item,
+          amount: reais(item.amount),
+          done,
+        })),
         thisMonth: {
           month: current.month,
           spentDayToDay: reais(pace.spent),
@@ -404,6 +410,9 @@ export function createPlutusServer(store: Store): McpServer {
         "Common ones: {type:'tx.update', id, category?, kind?, note?}; {type:'rule.add', id, match, " +
         "category, kind:null} to categorize every matching transaction; {type:'settings.save', " +
         "value:{ignoredMonths:['2026-11'], repeatMonths:[]}} to mark atypical months; " +
+        "{type:'settings.save', value:{salaryPause:{owner, from:'2027-01', until:'2027-03'}}} for months " +
+        "without a salary (null ends it); {type:'settings.save', value:{planned:[{id, name, amount, " +
+        "date, owner, done:false}]}} for investments with a day set (send the whole list); " +
         "{type:'recurring.save', value:{...}}; {type:'goal.save', value:{...}}; " +
         "{type:'event.save', value:{id, name, month, amount}}; {type:'connection.update', id, owner}. " +
         "Read the current values first and send whole objects for *.save commands.",

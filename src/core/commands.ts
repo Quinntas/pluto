@@ -78,6 +78,13 @@ const settingsPatchSchema = z
         .record(month, z.array(z.enum(["pos", "ipca", "fii", "br", "global"])).max(5))
         .refine((value) => Object.keys(value).length <= 240, "Meses demais"),
     }),
+    salaryPause: z
+      .object({ owner: id, from: month, until: month })
+      .refine((value) => value.from <= value.until, "O fim vem antes do começo")
+      .nullable(),
+    planned: z
+      .array(z.object({ id, name, amount: positive, date: day, owner: id, done: z.boolean() }))
+      .max(60),
   })
   .partial();
 

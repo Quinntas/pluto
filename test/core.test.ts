@@ -27,8 +27,10 @@ import {
 } from "../src/core/invest.ts";
 import { changepoints, mannKendall } from "../src/core/stats.ts";
 import { parseDate, parseDeel, parseStatement } from "../src/core/importers.ts";
+import { insights } from "../src/core/insights.ts";
 import { brl, brlCompact, parseMoney } from "../src/core/money.ts";
-import { detectRecurring, trackRecurring } from "../src/core/recurring.ts";
+import { plannedStates } from "../src/core/planned.ts";
+import { detectRecurring, trackRecurring, upcoming } from "../src/core/recurring.ts";
 import type { Assumptions, Market, Recurring, Snapshot, Transaction } from "../src/core/types.ts";
 
 const tx = (patch: Partial<Transaction>): Transaction => ({
@@ -306,6 +308,28 @@ describe("forecast", () => {
   });
   test("is deterministic, so two scenarios differ only by the decision", () => {
     expect(project(input()).final.p50).toBe(project(input()).final.p50);
+  });
+  test("a pause takes the salary out of its months only", () => {
+    const calm = { ...assumptions, incomeRisk: 0 };
+    const steady = { months: 6, variableCv: 0.02, invested: 0, assumptions: calm };
+    const extras = Array.from({ length: 12 }, () => 0);
+    const usual = project(input(steady)).final.p50;
+    const pause = { from: 1, until: 3, amount: 1_800_000, extras };
+    const lost = usual - project(input({ ...steady, pause })).final.p50;
+    // Three salaries, plus a little for raises and the interest they would have earned.
+    expect(lost).toBeGreaterThan(3 * 1_800_000);
+    expect(lost).toBeLessThan(3 * 1_800_000 * 1.08);
+    const over = { ...pause, from: -3, until: -1 };
+    expect(project(input({ ...steady, pause: over })).final.p50).toBe(usual);
+  });
+  test("cash with a day to be invested earns from then on, and never more than there is", () => {
+    const base = { months: 12, cash: 10_000_000, invested: 0 };
+    const end = (transfers: PlanInput["transfers"]) =>
+      project(input({ ...base, transfers })).final.p50;
+    const now = end([{ index: 0, amount: 10_000_000 }]);
+    expect(now).toBeGreaterThan(end([{ index: 6, amount: 10_000_000 }]));
+    expect(end([{ index: 6, amount: 10_000_000 }])).toBeGreaterThan(end([]));
+    expect(end([{ index: 0, amount: 90_000_000 }])).toBe(now);
   });
   test("learnLevel follows a flat history and reports its error", () => {
     const level = learnLevel([500_000, 520_000, 480_000, 510_000, 495_000, 505_000]);
@@ -647,6 +671,139 @@ describe("monthly investing", () => {
     };
     expect(Math.abs(goalAmount(goal, cm) - (650_000 * 12) / rate)).toBeLessThanOrEqual(50_000);
     expect(goalAmount({ ...goal, kind: "networth" }, cm)).toBe(650_000);
+  });
+});
+
+describe("between jobs", () => {
+  const slip = (month: string): Payslip => ({
+    id: month,
+    month,
+    kind: "salary",
+    owner: "me",
+    employer: "EMPRESA LTDA",
+    baseSalary: 2_400_000,
+    gross: 2_400_000,
+    inss: 95_000,
+    irrf: 500_000,
+    otherDeductions: 0,
+    advances: 0,
+    net: 1_800_000,
+    fgts: 192_000,
+  });
+  const snapshot = (patch: Partial<Snapshot["settings"]>, transactions: Transaction[] = []) =>
+    ({
+      today: "2026-12-25",
+      settings: { ...DEFAULT_SETTINGS, people: [{ id: "me", name: "Fulano" }], ...patch },
+      market,
+      connections: [],
+      accounts: [{ id: "a", type: "checking", owner: "me", balance: 16_400_000, hidden: false }],
+      transactions,
+      holdings: [],
+      recurring: [],
+      payslips: ["2026-08", "2026-09", "2026-10", "2026-11"].map(slip),
+      events: [],
+      goals: [],
+    }) as unknown as Snapshot;
+  const pause = (from: string, until: string) => ({ salaryPause: { owner: "me", from, until } });
+  const planned = {
+    id: "p",
+    name: "CDB",
+    amount: 16_000_000,
+    date: "2027-01-18",
+    owner: "me",
+    done: false,
+  };
+
+  test("a paused salary leaves this month but a normal month keeps it", () => {
+    const now = view(snapshot(pause("2026-12", "2027-03")), "all").plan;
+    expect(now.income).toBe(1_800_000);
+    expect(now.incomeNow).toBe(0);
+    expect(view(snapshot(pause("2027-01", "2027-03")), "all").plan.incomeNow).toBe(1_800_000);
+    expect(view(snapshot(pause("2026-08", "2026-11")), "all").plan.pause).toBeNull();
+  });
+  test("a paused salary is not promised in the next days, but the next one after it is", () => {
+    const item = (patch: Partial<Recurring>): Recurring => ({
+      id: "x",
+      name: "x",
+      kind: "bill",
+      amount: 100_000,
+      cadence: "monthly",
+      nextDate: "2027-01-05",
+      endDate: null,
+      category: "other",
+      owner: "me",
+      match: "",
+      status: "active",
+      essential: false,
+      note: null,
+      source: "manual",
+      ...patch,
+    });
+    const states = trackRecurring(
+      [
+        item({ id: "pay", kind: "income", owner: "me" }),
+        item({ id: "hers", kind: "income", owner: "her" }),
+        item({ id: "rent", owner: "me" }),
+      ],
+      [],
+      "2026-12-25",
+    );
+    const { salaryPause } = pause("2027-01", "2027-01");
+    const ids = (days: number) =>
+      upcoming(states, "2026-12-25", days, salaryPause).map((next) => next.id);
+    expect(ids(14).toSorted()).toEqual(["hers:2027-01-05", "rent:2027-01-05"]);
+    expect(ids(45)).toContain("pay:2027-02-05");
+  });
+  test("without a salary nothing new is invested and the money stays liquid", () => {
+    const aportes = { monthly: 1_000_000, since: null, done: {} };
+    const plan = (state: Snapshot) => investPlan(view(state, "all"), state);
+    const working = plan(snapshot({ aportes }));
+    const paused = plan(snapshot({ aportes, ...pause("2026-12", "2027-03") }));
+    expect(working.monthly).toBe(1_000_000);
+    expect(working.pgbl).not.toBeNull();
+    expect(paused.monthly).toBe(0);
+    expect(paused.pgbl).toBeNull();
+    expect(paused.moves[0]?.id).toBe("pause");
+  });
+  test("a month without salary is never a missed contribution", () => {
+    const aportes = { monthly: 1_000_000, since: "2026-10", done: {} };
+    const missed = (patch: Partial<Snapshot["settings"]>) => {
+      const state = snapshot({ aportes, ...patch });
+      const current = view(state, "all");
+      return aportesFor(current, investPlan(current, state), state.settings).missed;
+    };
+    expect(missed({})?.month).toBe("2026-11");
+    expect(missed(pause("2026-10", "2026-11"))).toBeNull();
+  });
+  test("a planned investment settles when the money reaches it, one deposit per plan", () => {
+    const invest = (date: string, amount: number) => tx({ date, amount, kind: "investment" });
+    const small = { ...planned, id: "s", amount: 2_000_000 };
+    const done = (txs: Transaction[]) =>
+      plannedStates([planned, small], txs, "2027-01-25").map((state) => state.done);
+    expect(done([])).toEqual([false, false]);
+    expect(done([invest("2027-01-18", -16_000_000)])).toEqual([true, false]);
+    expect(done([invest("2027-01-18", -16_000_000), invest("2027-01-19", -2_000_000)])).toEqual([
+      true,
+      true,
+    ]);
+    // Long before the day, or money coming back, is something else.
+    expect(done([invest("2027-01-02", -16_000_000), invest("2027-01-18", 16_000_000)])).toEqual([
+      false,
+      false,
+    ]);
+  });
+  test("reminds before, on and after the day, instead of calling the money idle", () => {
+    const ids = (today: string, patch = {}) => {
+      const state = { ...snapshot({ planned: [{ ...planned, ...patch }] }), today };
+      return insights(state, view(state, "all"));
+    };
+    const find = (list: ReturnType<typeof ids>) => list.find((item) => item.id === "planned:p");
+    expect(find(ids("2026-12-25"))?.tone).toBe("info");
+    expect(find(ids("2027-01-18"))?.tone).toBe("act");
+    expect(find(ids("2027-01-20"))?.tone).toBe("warn");
+    expect(ids("2026-12-25").some((item) => item.id === "idle")).toBe(false);
+    expect(find(ids("2027-01-20", { done: true }))).toBeUndefined();
+    expect(ids("2027-01-20", { done: true }).some((item) => item.id === "idle")).toBe(true);
   });
 });
 

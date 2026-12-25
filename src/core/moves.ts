@@ -194,7 +194,7 @@ export function planGoal(
   const horizon = Math.min(HORIZON, Math.max(months + 24, months * 2));
   const input = planInput(snapshot, view, horizon, {
     share: goal.share / 100,
-    ...(networth ? {} : { cash: 0, invested: goal.saved, events: [] }),
+    ...(networth ? {} : { cash: 0, invested: goal.saved, events: [], transfers: [] }),
   });
   const run = (moves: Move[]) =>
     project(

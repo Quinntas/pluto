@@ -198,6 +198,24 @@ export interface AporteSettings {
   done: Record<string, AssetClass[]>;
 }
 
+/** A stretch without salary. Both months (YYYY-MM) are included. */
+export interface SalaryPause {
+  owner: string;
+  from: string;
+  until: string;
+}
+
+export interface PlannedInvestment {
+  id: string;
+  name: string;
+  /** Cents. */
+  amount: number;
+  date: string;
+  owner: string;
+  /** Ticked by hand. Applications seen in the accounts count without it. */
+  done: boolean;
+}
+
 export interface Settings {
   people: Person[];
   me: string;
@@ -213,6 +231,10 @@ export interface Settings {
   repeatMonths: string[];
   investor: Investor;
   aportes: AporteSettings;
+  /** Months without a salary, like between two jobs. Null when the salary comes as usual. */
+  salaryPause: SalaryPause | null;
+  /** Investments with a day set to make them. */
+  planned: PlannedInvestment[];
 }
 
 export interface YearRate {

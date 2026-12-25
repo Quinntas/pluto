@@ -10,6 +10,7 @@ import {
   type RecurringState,
 } from "./recurring.ts";
 import { summarizePayslips, type PayslipSummary } from "./payslips.ts";
+import { plannedStates, type PlannedState } from "./planned.ts";
 import {
   ALL,
   type Account,
@@ -17,6 +18,7 @@ import {
   type Goal,
   type Holding,
   type Payslip,
+  type SalaryPause,
   type Scope,
   type Snapshot,
   type Transaction,
@@ -69,6 +71,10 @@ export interface SpendMonth {
 export interface Plan {
   /** Typical monthly income: salary plus other income. Yearly extras are separate. */
   income: number;
+  /** What this month should bring in: the typical income, less a salary that is paused. */
+  incomeNow: number;
+  /** A stretch without salary that is not over yet, and what stops coming in meanwhile. */
+  pause: (SalaryPause & { amount: number; extras: number[] }) | null;
   sources: IncomeSource[];
   /** Net extras like the 13th salary and vacation pay, per calendar month. Index 0 is January. */
   extras: number[];
@@ -115,6 +121,8 @@ export interface View {
   pay: PayslipSummary | null;
   /** Ids of transactions recognized as salary. */
   salaryTxs: Set<string>;
+  /** Investments with a day set, soonest first. */
+  planned: PlannedState[];
   plan: Plan;
   pace: Pace;
 }
@@ -313,6 +321,21 @@ function build(snapshot: Snapshot, scope: Scope): View {
   if (other > 0) sources.push({ id: "other", amount: other, basis: "history" });
   const income = salary + planned + other;
 
+  // Between jobs the salary stops, but a normal month keeps showing what it is worth.
+  const gap = settings.salaryPause;
+  let pause: Plan["pause"] = null;
+  if (gap && gap.until >= month && tracked.has(gap.owner)) {
+    const own = payslips.filter((slip) => slip.owner === gap.owner);
+    const slips = own.length ? summarizePayslips(own, today) : null;
+    const amount =
+      slips?.typical ??
+      sum(active, ({ item }) =>
+        item.kind === "income" && item.owner === gap.owner ? monthlyCost(item) : 0,
+      );
+    pause = { ...gap, amount, extras: slips?.extras ?? [] };
+  }
+  const incomeNow = income - (pause && pause.from <= month ? pause.amount : 0);
+
   const bills = active.filter(({ item }) => item.kind !== "income" && !item.endDate);
   const fixed = sum(bills, ({ item }) => (item.cadence === "yearly" ? 0 : monthlyCost(item)));
   const yearlyReserve = sum(bills, ({ item }) =>
@@ -347,8 +370,15 @@ function build(snapshot: Snapshot, scope: Scope): View {
     ignored,
     pay,
     salaryTxs,
+    planned: plannedStates(
+      (settings.planned ?? []).filter((item) => visible(item.owner)),
+      past,
+      today,
+    ),
     plan: {
       income,
+      incomeNow,
+      pause,
       sources,
       extras,
       fixed,
@@ -368,7 +398,7 @@ function build(snapshot: Snapshot, scope: Scope): View {
     pace: buildPace({
       today,
       month,
-      income,
+      income: incomeNow,
       saveFirst: settings.saveFirst,
       level: variable,
       txs: past.filter((tx) => tx.kind === "expense" && !committed.has(tx.id)),
@@ -496,6 +526,7 @@ export function planInput(
       yearly[slot] = (yearly[slot] as number) + item.amount;
     }
   }
+  const { pause } = current.plan;
   return {
     startMonth: current.month,
     months,
@@ -513,6 +544,24 @@ export function planInput(
       index: diffMonths(current.month, event.month),
       amount: event.amount,
     })),
+    pause: pause
+      ? {
+          from: diffMonths(current.month, pause.from),
+          until: diffMonths(current.month, pause.until),
+          amount: pause.amount,
+          extras: pause.extras,
+        }
+      : undefined,
+    transfers: current.planned.flatMap(({ item, done }) =>
+      done
+        ? []
+        : [
+            {
+              index: Math.max(0, diffMonths(current.month, monthOf(item.date))),
+              amount: item.amount,
+            },
+          ],
+    ),
     assumptions: snapshot.settings.assumptions,
     market: snapshot.market,
     ...changes,
@@ -526,11 +575,15 @@ export function categoryAverage(current: View, id: CategoryId, count = 3): numbe
   return past.length ? sum(past, (item) => item.byCategory.get(id) ?? 0) / past.length : 0;
 }
 
-/** Cash above one month of spending, which is the part that could be earning interest. */
+/**
+ * Cash above one month of spending, which is the part that could be earning interest. Money with a
+ * day set to be invested already has a destination, so it does not count.
+ */
 export function idleCash(current: View): number {
   const { fixed, yearlyReserve, variable } = current.plan;
   const buffer = Math.max(200_000, fixed + yearlyReserve + variable);
-  return Math.max(0, current.cash + current.debt - buffer);
+  const reserved = sum(current.planned, ({ item, done }) => (done ? 0 : item.amount));
+  return Math.max(0, current.cash + current.debt - buffer - reserved);
 }
 
 /** What an amount earns in a year at the configured CDI multiple, after tax. */
