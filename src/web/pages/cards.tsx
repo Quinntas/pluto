@@ -9,6 +9,8 @@ import {
 } from "@core/cards.ts";
 import { category } from "@core/categories.ts";
 import {
+  addDays,
+  dayOf,
   diffDays,
   formatDay,
   formatMonthLong,
@@ -304,11 +306,6 @@ function BillNotes({ card, bill, onEdit }: { card: Card; bill: Statement; onEdit
         listou.
       </>
     ),
-    !bill.official && gap < -100 && (
-      <>
-        Já descontados <Money value={-gap} /> que você pagou além da fatura anterior.
-      </>
-    ),
     past && bill.status === "unpaid" && bill.paid > 0 && (
       <>
         Vi <Money value={bill.paid} /> pagos desta fatura.
@@ -325,14 +322,16 @@ function BillNotes({ card, bill, onEdit }: { card: Card; bill: Statement; onEdit
         <p className="flex flex-wrap items-center gap-x-2">
           {card.dates === "none"
             ? "O banco não diz quando este cartão fecha, então as compras estão por mês do calendário."
-            : "Fechamento e vencimento informados por você."}
+            : card.dates === "guess"
+              ? "O banco informa só o vencimento. O fechamento foi deduzido das suas compras e pagamentos."
+              : "Fechamento e vencimento informados por você."}
           <button
             type="button"
             className="inline-flex items-center gap-1 text-jade-ink underline-offset-2 hover:underline"
             onClick={onEdit}
           >
             <CalendarDays className="size-3.5" />
-            {card.dates === "none" ? "Informar as datas" : "Mudar"}
+            {card.dates === "none" ? "Informar as datas" : "Corrigir"}
           </button>
         </p>
       )}
@@ -496,8 +495,11 @@ function DatesDialog({ card, onClose }: { card: Card; onClose: () => void }) {
   const { cards } = useSnapshot().settings;
   const { id, name } = card.account;
   const saved = cards[id];
-  const [close, setClose] = useState(String(saved?.closeDay ?? ""));
-  const [due, setDue] = useState(String(saved?.dueDay ?? ""));
+  const { due: opens, until } = card.open;
+  const [close, setClose] = useState(
+    String(saved?.closeDay ?? (opens ? dayOf(addDays(until, 1)) : "")),
+  );
+  const [due, setDue] = useState(String(saved?.dueDay ?? (opens ? dayOf(opens) : "")));
   const day = (text: string) => {
     const value = Number(text);
     return Number.isInteger(value) && value >= 1 && value <= 31 ? value : null;
