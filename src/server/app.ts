@@ -194,6 +194,7 @@ export function createApp(options: AppOptions) {
         ...classify({ raw: row.raw, amount: row.amount, accountType: account.type }, rules),
         pending: false,
         installment: null,
+        billId: null,
         note: null,
         edited: false,
       }))

@@ -76,9 +76,28 @@ export interface Transaction {
   kind: TxKind;
   pending: boolean;
   installment: string | null;
+  /** The card bill it was charged on. The bank only says so once that bill is due. */
+  billId: string | null;
   note: string | null;
   /** True when you set the category or kind by hand, so a sync never changes it back. */
   edited: boolean;
+}
+
+/** A credit card bill (fatura) as the bank closed it. */
+export interface Bill {
+  id: string;
+  accountId: string;
+  dueDate: string;
+  closeDate: string | null;
+  total: number;
+  minimum: number | null;
+}
+
+/** The days a card closes and is due, for cards whose bank does not say. */
+export interface CardDates {
+  /** Purchases from this day on go to the next bill. */
+  closeDay: number;
+  dueDay: number;
 }
 
 export interface Holding {
@@ -235,6 +254,8 @@ export interface Settings {
   salaryPause: SalaryPause | null;
   /** Investments with a day set to make them. */
   planned: PlannedInvestment[];
+  /** Closing and due days you gave for a card, by account id. */
+  cards: Record<string, CardDates>;
 }
 
 export interface YearRate {
@@ -274,6 +295,7 @@ export interface Snapshot {
   connections: Connection[];
   accounts: Account[];
   transactions: Transaction[];
+  bills: Bill[];
   holdings: Holding[];
   rules: Rule[];
   recurring: Recurring[];

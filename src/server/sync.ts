@@ -1,11 +1,12 @@
 import { and, eq, gte, inArray } from "drizzle-orm";
 import { classify, findReimbursements, pairTransfers } from "../core/classify.ts";
 import { addDays, diffDays } from "../core/dates.ts";
-import type { Account, Transaction } from "../core/types.ts";
+import type { Account, Bill, Transaction } from "../core/types.ts";
 import * as t from "./db/schema.ts";
 import type {
   Pluggy,
   PluggyAccount,
+  PluggyBill,
   PluggyInvestment,
   PluggyItem,
   PluggyTransaction,
@@ -17,6 +18,8 @@ const cents = (value: number) => Math.round(value * 100);
 const HISTORY_DAYS = 365;
 /** Banks revise recent entries, so each sync re-reads the last three weeks. */
 const OVERLAP_DAYS = 21;
+/** A purchase learns its bill only once that bill is due, which can be over a month later. */
+const CARD_OVERLAP_DAYS = 75;
 
 export function toAccount(item: PluggyItem, source: PluggyAccount, owner: string): Account {
   const credit = source.type === "CREDIT";
@@ -95,9 +98,35 @@ export function toTransaction(
     ),
     pending: source.status === "PENDING",
     installment: total > 1 ? `${card?.installmentNumber ?? 1}/${total}` : null,
+    billId: card?.billId ?? null,
     note: null,
     edited: false,
   };
+}
+
+export const toBill = (source: PluggyBill, accountId: string): Bill => ({
+  id: source.id,
+  accountId,
+  dueDate: source.dueDate.slice(0, 10),
+  closeDate: source.billClosingDate?.slice(0, 10) ?? null,
+  total: cents(source.totalAmount),
+  minimum: source.minimumPaymentAmount ? cents(source.minimumPaymentAmount) : null,
+});
+
+/** Saves the bills the bank reports. Older ones it no longer lists stay. */
+async function saveBills(store: Store, accountId: string, bills: Bill[]) {
+  const oldest = bills.map((bill) => bill.dueDate).toSorted()[0];
+  if (!oldest) return;
+  const { db } = store;
+  await db.batch([
+    db.delete(t.bills).where(and(eq(t.bills.accountId, accountId), gte(t.bills.dueDate, oldest))),
+    ...chunk(bills, 200).map((part) =>
+      db
+        .insert(t.bills)
+        .values(part)
+        .onConflictDoUpdate({ target: t.bills.id, set: excluded(t.bills) }),
+    ),
+  ]);
 }
 
 const HOLDING_TYPES: Record<string, string> = {
@@ -144,7 +173,6 @@ async function syncItem(store: Store, pluggy: Pluggy, item: PluggyItem) {
   ]);
 
   const firstTime = !known?.lastSyncAt;
-  const from = addDays(store.today, -(firstTime ? HISTORY_DAYS : OVERLAP_DAYS));
   for (const source of sources) {
     const saved = savedAccounts.find((account) => account.id === source.id);
     const account = toAccount(item, source, saved?.owner ?? owner);
@@ -156,12 +184,24 @@ async function syncItem(store: Store, pluggy: Pluggy, item: PluggyItem) {
         // Your own name, owner and visibility choices survive every sync.
         set: excluded(t.accounts, ["name", "owner", "hidden"]),
       });
-    const since = saved ? from : addDays(store.today, -HISTORY_DAYS);
+    const credit = account.type === "credit";
+    const bills = credit
+      ? // Not every bank shares its bills, and the purchases matter more than they do.
+        await pluggy.bills(source.id).catch((): PluggyBill[] => [])
+      : [];
+    // The first time a card has bills, its whole history is read again to learn which purchase
+    // belongs to which.
+    const linkedKey = `cardBills:${account.id}`;
+    const linkNow = bills.length > 0 && !(await store.getMeta<boolean>(linkedKey));
+    const since = addDays(
+      store.today,
+      -(!saved || firstTime || linkNow ? HISTORY_DAYS : credit ? CARD_OVERLAP_DAYS : OVERLAP_DAYS),
+    );
     const fetched = await pluggy.transactions(source.id, since);
     // A short sync window can hold only a bill payment, so the convention learned from a fuller
     // window is remembered per card.
     let cardSide = true;
-    if (account.type === "credit") {
+    if (credit) {
       const key = `cardSide:${account.id}`;
       const remembered = await store.getMeta<boolean>(key);
       cardSide = remembered !== null && fetched.length < 8 ? remembered : cardConvention(fetched);
@@ -169,6 +209,12 @@ async function syncItem(store: Store, pluggy: Pluggy, item: PluggyItem) {
     }
     const rows = fetched.map((tx) => toTransaction(tx, account, source.owner, rules, cardSide));
     await mergeWindow(store, account.id, since, rows);
+    await saveBills(
+      store,
+      account.id,
+      bills.map((bill) => toBill(bill, account.id)),
+    );
+    if (linkNow) await store.setMeta(linkedKey, true);
   }
 
   if (investments) {
@@ -348,6 +394,7 @@ export function createSync(store: Store, pluggy: Pluggy | null, extraIds: string
         .where(eq(t.accounts.connectionId, id));
       await db.batch([
         db.delete(t.transactions).where(inArray(t.transactions.accountId, owned)),
+        db.delete(t.bills).where(inArray(t.bills.accountId, owned)),
         db.delete(t.accounts).where(eq(t.accounts.connectionId, id)),
         db.delete(t.holdings).where(eq(t.holdings.connectionId, id)),
         db.delete(t.connections).where(eq(t.connections.id, id)),

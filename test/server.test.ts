@@ -217,6 +217,84 @@ describe("app", () => {
   });
 });
 
+describe("card bills sync", () => {
+  test("links old purchases to their bill once, keeping your edits", async () => {
+    const store = new Store(await openDb({ url: join(dir, "bills.db") }), {
+      demo: false,
+      bankReady: true,
+      today: "2026-12-25",
+    });
+    let shared = false;
+    const asked: string[] = [];
+    const buy = (id: string, date: string, billId: string | null) => ({
+      id,
+      description: "PADARIA",
+      descriptionRaw: null,
+      date: `${date}T03:00:00.000Z`,
+      amount: 50,
+      amountInAccountCurrency: null,
+      currencyCode: "BRL",
+      category: null,
+      status: "POSTED",
+      type: "DEBIT",
+      creditCardMetadata: shared ? { billId } : null,
+    });
+    const pluggy = {
+      items: async () => [{ id: "item", status: "UPDATED", connector: { id: 1, name: "Bank" } }],
+      accounts: async () => [{ id: "card", type: "CREDIT", name: "Gold", balance: 100 }],
+      investments: async () => [],
+      removeItem: async () => null,
+      bills: async () => {
+        if (!shared) throw new Error("not shared");
+        return [
+          {
+            id: "bill",
+            dueDate: "2026-06-10T00:00:00.000Z",
+            totalAmount: 50,
+            minimumPaymentAmount: 7.5,
+          },
+        ];
+      },
+      transactions: async (_id: string, from: string) => {
+        asked.push(from);
+        return [buy("old", "2026-05-20", "bill"), buy("new", "2026-12-20", null)].filter(
+          (tx) => tx.date >= from,
+        );
+      },
+    } as unknown as Parameters<typeof createSync>[1];
+    const sync = createSync(store, pluggy);
+
+    // A bank that does not share bills still syncs.
+    expect((await sync.now()).errors).toEqual([]);
+    await store.run({ type: "tx.update", id: "old", category: "groceries", note: "festa" });
+    shared = true;
+    await sync.now();
+    await sync.now();
+    expect(asked).toEqual(["2025-12-25", "2025-12-25", "2026-10-11"]);
+
+    const { transactions, bills } = await store.snapshot();
+    expect(bills).toEqual([
+      {
+        id: "bill",
+        accountId: "card",
+        dueDate: "2026-06-10",
+        closeDate: null,
+        total: 5_000,
+        minimum: 750,
+      },
+    ]);
+    expect(transactions.find((tx) => tx.id === "old")).toMatchObject({
+      billId: "bill",
+      category: "groceries",
+      note: "festa",
+    });
+    expect(transactions.find((tx) => tx.id === "new")?.billId).toBeNull();
+    await sync.disconnect("item");
+    expect((await store.snapshot()).bills).toEqual([]);
+    store.db.close();
+  });
+});
+
 describe("pluggy amounts", () => {
   const card = { id: "card", type: "credit" } as Parameters<typeof toTransaction>[1];
   const bank = { id: "bank", type: "checking" } as Parameters<typeof toTransaction>[1];

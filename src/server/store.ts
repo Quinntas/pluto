@@ -33,6 +33,7 @@ export const DEFAULT_SETTINGS: Settings = {
   aportes: { monthly: null, since: null, done: {} },
   salaryPause: null,
   planned: [],
+  cards: {},
 };
 
 export interface StoreFlags {
@@ -130,6 +131,7 @@ export class Store {
       connections,
       accounts,
       transactions,
+      bills,
       holdings,
       rules,
       recurring,
@@ -145,6 +147,7 @@ export class Store {
       db.select().from(t.connections).orderBy(asc(t.connections.name)),
       db.select().from(t.accounts).orderBy(asc(t.accounts.institution), asc(t.accounts.name)),
       db.select().from(t.transactions).orderBy(desc(t.transactions.date), asc(t.transactions.id)),
+      db.select().from(t.bills).orderBy(asc(t.bills.dueDate)),
       db.select().from(t.holdings).orderBy(desc(t.holdings.balance)),
       db.select().from(t.rules).orderBy(desc(t.rules.createdAt)),
       db.select().from(t.recurring).orderBy(asc(t.recurring.name)),
@@ -165,6 +168,7 @@ export class Store {
       connections,
       accounts: accounts.map(({ ...account }) => account),
       transactions,
+      bills,
       holdings: holdings.map(({ connectionId: _connectionId, ...holding }) => holding),
       rules: rules.map(({ createdAt: _createdAt, ...rule }) => rule),
       recurring,

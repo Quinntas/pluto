@@ -85,6 +85,10 @@ const settingsPatchSchema = z
     planned: z
       .array(z.object({ id, name, amount: positive, date: day, owner: id, done: z.boolean() }))
       .max(60),
+    cards: z.record(
+      id,
+      z.object({ closeDay: z.int().min(1).max(31), dueDay: z.int().min(1).max(31) }),
+    ),
   })
   .partial();
 

@@ -14,6 +14,7 @@ export const ROUTES = [
   { path: "/summary", name: "Resumo" },
   { path: "/transactions", name: "Transações" },
   { path: "/spending", name: "Gastos" },
+  { path: "/cards", name: "Cartões" },
   { path: "/cash-flow", name: "Renda e fluxo" },
   { path: "/subscriptions", name: "Assinaturas" },
   { path: "/investments", name: "Investimentos" },

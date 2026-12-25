@@ -2,6 +2,7 @@ import { Command } from "cmdk";
 import {
   ArrowLeftRight,
   ChartNoAxesColumn,
+  CreditCard,
   Ellipsis,
   Eye,
   EyeOff,
@@ -42,6 +43,7 @@ import {
   type Theme,
 } from "./lib/data.ts";
 import { href, Link, navigate, ROUTES, useLocation, type RoutePath } from "./lib/router.tsx";
+import { Cards } from "./pages/cards.tsx";
 import { CashFlow } from "./pages/cash-flow.tsx";
 import { Forecast } from "./pages/forecast.tsx";
 import { Goals } from "./pages/goals.tsx";
@@ -61,6 +63,7 @@ const PAGES: Record<RoutePath, () => ReactNode> = {
   "/summary": Summary,
   "/transactions": Transactions,
   "/spending": Spending,
+  "/cards": Cards,
   "/cash-flow": CashFlow,
   "/subscriptions": Subscriptions,
   "/investments": Investments,
@@ -75,6 +78,7 @@ const ICONS: Record<RoutePath, LucideIcon> = {
   "/summary": Scale,
   "/transactions": ArrowLeftRight,
   "/spending": PieChart,
+  "/cards": CreditCard,
   "/cash-flow": Waves,
   "/subscriptions": Repeat,
   "/investments": Landmark,

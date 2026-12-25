@@ -11,7 +11,7 @@ import {
   shiftDate,
   todayIn,
 } from "../src/core/dates.ts";
-import type { Account, Payslip, Recurring, Transaction } from "../src/core/types.ts";
+import type { Account, Bill, Payslip, Recurring, Transaction } from "../src/core/types.ts";
 import { openDb, ROOT } from "../src/server/db/client.ts";
 import * as t from "../src/server/db/schema.ts";
 import { Auth } from "../src/server/auth.ts";
@@ -70,6 +70,15 @@ const accounts: Account[] = [
     dueDate: shiftDate(`${thisMonth}-10`, 1),
   }),
   account({
+    id: "carbon",
+    name: "C6 Carbon",
+    institution: "C6 Bank",
+    type: "credit",
+    owner: "alex",
+    last4: "3090",
+    creditLimit: 800_000,
+  }),
+  account({
     id: "bia",
     name: "Nubank",
     institution: "Nubank",
@@ -80,6 +89,7 @@ const accounts: Account[] = [
 ];
 
 const txs: Transaction[] = [];
+const bills: Bill[] = [];
 const types = new Map(accounts.map((item) => [item.id, item.type]));
 function add(
   accountId: string,
@@ -88,7 +98,8 @@ function add(
   raw: string,
   installment: string | null = null,
 ) {
-  if (date > today) return;
+  // Banks list the installments of the next months ahead of time.
+  if (date > today && !installment) return;
   txs.push({
     id: `demo-${txs.length}`,
     accountId,
@@ -98,6 +109,7 @@ function add(
     ...classify({ raw, amount, accountType: types.get(accountId) ?? "checking" }),
     pending: accountId === "card" && date >= addDays(today, -1),
     installment,
+    billId: null,
     note: null,
     edited: false,
   });
@@ -156,6 +168,19 @@ for (let back = 13; back >= 0; back -= 1) {
       `KABUM COMERCIO ELETRONICO PARCELA ${8 - back}/10`,
       `${8 - back}/10`,
     );
+  const carbon = txs
+    .filter(
+      (tx) =>
+        tx.accountId === "carbon" && monthOf(tx.date) === addMonths(month, -1) && tx.amount < 0,
+    )
+    .reduce((sum, tx) => sum + tx.amount, 0);
+  if (carbon) {
+    add("c6", on(8), carbon, "PAGAMENTO FATURA CARTAO C6");
+    add("carbon", on(8), -carbon, "PAGAMENTO RECEBIDO");
+  }
+  add("carbon", on(4), -4_990, "AMAZON PRIME BR");
+  add("carbon", on(13), -18_900, "POSTO SHELL BR 262");
+  if (back % 4 === 0) add("carbon", on(20), -46_500, "DECOLAR.COM");
   if (back === 4) add("card", on(18), -between(1480, 1500), "LATAM AIRLINES BR");
   if (back === 4) add("card", on(22), -between(890, 900), "AIRBNB * HMQ2");
   if (back % 5 === 2) add("inter", on(23), -between(140, 260), "DROGARIA ARAUJO 88");
@@ -177,8 +202,29 @@ for (let back = 13; back >= 0; back -= 1) {
   if (bill) {
     add("inter", on(10), bill, "PAGAMENTO FATURA CARTAO INTER");
     add("card", on(10), -bill, "PAGAMENTO RECEBIDO");
+    if (on(10) <= today) {
+      const id = `demo-bill-${month}`;
+      bills.push({
+        id,
+        accountId: "card",
+        dueDate: on(10),
+        closeDate: on(1),
+        total: -bill,
+        minimum: Math.round(-bill * 0.15),
+      });
+      for (const tx of txs)
+        if (tx.accountId === "card" && monthOf(tx.date) === addMonths(month, -1)) tx.billId = id;
+    }
   }
 }
+for (const ahead of [1, 2])
+  add(
+    "card",
+    `${addMonths(thisMonth, ahead)}-15`,
+    -38_990,
+    `KABUM COMERCIO ELETRONICO PARCELA ${8 + ahead}/10`,
+    `${8 + ahead}/10`,
+  );
 const paired = pairTransfers(txs);
 for (const tx of txs) {
   if (paired.has(tx.id)) {
@@ -186,11 +232,19 @@ for (const tx of txs) {
     tx.category = "other";
   }
 }
-const opening: Record<string, number> = { c6: 640_000, inter: 910_000, card: 0, bia: 380_000 };
+const opening: Record<string, number> = {
+  c6: 640_000,
+  inter: 910_000,
+  card: 0,
+  carbon: 0,
+  bia: 380_000,
+};
 for (const item of accounts) {
   item.balance =
     (opening[item.id] ?? 0) +
-    txs.filter((tx) => tx.accountId === item.id).reduce((sum, tx) => sum + tx.amount, 0);
+    txs
+      .filter((tx) => tx.accountId === item.id && tx.date <= today)
+      .reduce((sum, tx) => sum + tx.amount, 0);
 }
 
 const recurring = (
@@ -347,6 +401,7 @@ const db = await openDb({ url: path });
 const store = new Store(db, { demo: true, bankReady: false });
 await db.insert(t.accounts).values(accounts);
 await store.saveTransactions(txs);
+await db.insert(t.bills).values(bills);
 await db.insert(t.recurring).values(items);
 await db.insert(t.connections).values(
   [

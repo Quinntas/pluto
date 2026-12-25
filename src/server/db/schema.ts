@@ -62,6 +62,7 @@ export const transactions = sqliteTable(
     kind: text().$type<TxKind>().notNull(),
     pending: integer({ mode: "boolean" }).notNull().default(false),
     installment: text(),
+    billId: text("bill_id"),
     note: text(),
     edited: integer({ mode: "boolean" }).notNull().default(false),
   },
@@ -70,6 +71,15 @@ export const transactions = sqliteTable(
     index("transactions_account_date_idx").on(table.accountId, table.date),
   ],
 );
+
+export const bills = sqliteTable("bills", {
+  id: text().primaryKey(),
+  accountId: text("account_id").notNull(),
+  dueDate: text("due_date").notNull(),
+  closeDate: text("close_date"),
+  total: integer().notNull(),
+  minimum: integer(),
+});
 
 export const holdings = sqliteTable("holdings", {
   id: text().primaryKey(),
