@@ -3,6 +3,7 @@ import { applyCommand } from "../src/core/apply.ts";
 import { aportesFor, assetFromText } from "../src/core/aportes.ts";
 import {
   classify,
+  findCardRefunds,
   findReimbursements,
   matchesText,
   merchantName,
@@ -426,6 +427,29 @@ describe("payslips", () => {
   });
 });
 
+describe("card refunds", () => {
+  const raw = "LOJA EXEMPLO     SAO PAULO  BRA";
+  const cards = new Set(["a"]);
+  const refund = (patch: Partial<Transaction>) =>
+    tx({ id: "r", date: "2026-11-20", amount: 2_900, kind: "transfer", raw, ...patch });
+  const bought = tx({ id: "p", date: "2026-11-10", amount: -3_000, raw, category: "shopping" });
+
+  test("a refund the bank calls a payment points to its latest purchase", () => {
+    const older = tx({ id: "o", date: "2026-10-10", amount: -900, raw });
+    const txs = [bought, older, refund({ raw: "Loja Exemplo Sao Paulo Bra" })];
+    expect([...findCardRefunds(txs, cards, new Set())]).toEqual([["r", bought]]);
+  });
+  test("payments, edits, other accounts and pairs that cancel out stay as they are", () => {
+    const none = (patch: Partial<Transaction>, on = cards, paired = new Set<string>()) =>
+      expect(findCardRefunds([bought, refund(patch)], on, paired).size).toBe(0);
+    none({ raw: "PAGAMENTO ON LINE" });
+    none({ edited: true });
+    none({ accountId: "b" }, new Set(["a", "b"]));
+    none({}, new Set());
+    none({}, cards, new Set(["r"]));
+  });
+});
+
 describe("model", () => {
   test("a charge and its same-day reversal cancel out", () => {
     const charge = tx({ id: "c", accountId: "c6", amount: -756_000, raw: "BANCO INTER SA" });
@@ -793,24 +817,6 @@ describe("card bills", () => {
     const { open, statements } = statementsFor(account, txs, [], "2026-12-25", dates);
     expect(statements[0]).toMatchObject({ month: "2026-12", status: "paid", paid: 5_000 });
     expect(open.spent).toBe(0);
-  });
-  test("a refund the bank calls a payment lowers the bill instead of paying it", () => {
-    const raw = "LOJA EXEMPLO     SAO PAULO  BRA";
-    const txs = [
-      buy("2026-11-10", 3_000, { raw, merchant: "Loja Exemplo", category: "shopping" }),
-      buy("2026-11-12", 500),
-      tx({
-        date: "2026-11-20",
-        amount: 2_900,
-        kind: "transfer",
-        raw: "LOJA EXEMPLO SAO PAULO BRA",
-      }),
-      tx({ date: "2026-12-05", amount: 600, kind: "transfer", raw: "PAGAMENTO ON LINE" }),
-    ];
-    const dates = { closeDay: 3, dueDay: 10 };
-    const [bill] = statementsFor(account, txs, [], "2026-12-25", dates).statements;
-    expect(bill).toMatchObject({ spent: 600, paid: 600, status: "paid" });
-    expect(bill?.byCategory.get("shopping")).toBe(100);
   });
   test("your dates place each purchase, and without any date the calendar month does", () => {
     const txs = [buy("2026-11-27", 100), buy("2026-11-28", 200), buy("2026-12-25", 300)];

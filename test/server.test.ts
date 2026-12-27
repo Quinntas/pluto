@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { createApp } from "../src/server/app.ts";
 import { Auth } from "../src/server/auth.ts";
 import { openDb } from "../src/server/db/client.ts";
+import * as schema from "../src/server/db/schema.ts";
 import { Store } from "../src/server/store.ts";
-import { cardConvention, createSync, toTransaction } from "../src/server/sync.ts";
+import { cardConvention, createSync, linkTransfers, toTransaction } from "../src/server/sync.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "plutus-test-"));
 let db: Awaited<ReturnType<typeof openDb>>;
@@ -293,6 +294,59 @@ describe("card bills sync", () => {
     expect((await store.snapshot()).bills).toEqual([]);
     store.db.close();
   });
+});
+
+test("linking turns card refunds into spending taken back, and leaves reversals alone", async () => {
+  const store = new Store(await openDb({ url: join(dir, "refunds.db") }), {
+    demo: false,
+    bankReady: false,
+  });
+  await store.db.insert(schema.accounts).values({
+    id: "card",
+    source: "manual",
+    name: "Gold",
+    institution: "Banco",
+    type: "credit",
+    balance: 0,
+    owner: "me",
+  });
+  const row = (id: string, date: string, amount: number, raw: string, refund = false) => ({
+    id,
+    accountId: "card",
+    date,
+    amount,
+    raw,
+    merchant: refund ? "Card bill payment" : "Loja",
+    category: refund ? ("other" as const) : ("shopping" as const),
+    kind: refund ? ("transfer" as const) : ("expense" as const),
+    pending: false,
+    installment: null,
+    billId: null,
+    note: null,
+    edited: false,
+  });
+  await store.saveTransactions([
+    row("bought", "2026-11-02", -3_000, "LOJA EXEMPLO"),
+    row("refund", "2026-11-20", 2_900, "LOJA  EXEMPLO", true),
+    row("charge", "2026-12-01", -700, "LOJA EXEMPLO"),
+    row("reversal", "2026-12-01", 700, "LOJA EXEMPLO", true),
+    row("payment", "2026-12-05", 5_000, "PAGAMENTO ON LINE", true),
+  ]);
+  const kinds = async () => {
+    await linkTransfers(store);
+    const { transactions } = await store.snapshot();
+    return Object.fromEntries(transactions.map((tx) => [tx.id, `${tx.kind} ${tx.category}`]));
+  };
+  const linked = {
+    bought: "expense shopping",
+    refund: "expense shopping",
+    charge: "transfer other",
+    reversal: "transfer other",
+    payment: "transfer other",
+  };
+  expect(await kinds()).toEqual(linked);
+  expect(await kinds()).toEqual(linked);
+  store.db.close();
 });
 
 describe("pluggy amounts", () => {
