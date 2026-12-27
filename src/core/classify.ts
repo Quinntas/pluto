@@ -290,6 +290,33 @@ export function pairTransfers<
   return paired;
 }
 
+/**
+ * Some banks label a card refund as a bill payment. It carries the same text as the purchase it
+ * returns, which a payment never does. Returns that purchase for each refund found. `paired` holds
+ * the charges and reversals that already cancel out, which must stay that way.
+ */
+export function findCardRefunds<
+  T extends Pick<
+    Transaction,
+    "id" | "accountId" | "date" | "amount" | "raw" | "merchant" | "category" | "kind" | "edited"
+  >,
+>(txs: T[], cards: Set<string>, paired: Set<string>): Map<string, T> {
+  const keyOf = (tx: T) => `${tx.accountId} ${fold(tx.raw)}`;
+  const bought = new Map<string, T>();
+  for (const tx of txs) {
+    if (tx.kind !== "expense" || tx.amount >= 0 || !cards.has(tx.accountId)) continue;
+    const known = bought.get(keyOf(tx));
+    if (!known || known.date < tx.date) bought.set(keyOf(tx), tx);
+  }
+  const found = new Map<string, T>();
+  for (const tx of txs) {
+    if (tx.kind !== "transfer" || tx.amount <= 0 || tx.edited || paired.has(tx.id)) continue;
+    const purchase = tx.raw ? bought.get(keyOf(tx)) : undefined;
+    if (purchase) found.set(tx.id, purchase);
+  }
+  return found;
+}
+
 const RECEIVED = /pix recebido|transferencia recebida|ted recebida|recebimento (de )?(pix|ted)/;
 const COMPANY =
   /\b(ltda|s\.?a|s\/a|eireli|me|mei|epp|banco|bank|instituicao|pagamentos|tecnologia)\b/;
